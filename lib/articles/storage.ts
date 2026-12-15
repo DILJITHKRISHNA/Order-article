@@ -6,11 +6,18 @@ import {
   createSupabaseAdminClient,
   isSupabaseConfigured,
 } from "@/lib/supabase/server";
+import {
+  deleteArticleSheetFromPostgres,
+  readArticleSheetFromPostgres,
+  writeArticleSheetToPostgres,
+} from "@/lib/db/article-sheets-db";
+import { isPostgresConfigured } from "@/lib/db/pool";
 import type { Zone } from "@/lib/zones";
 
 /**
  * Per-zone article workbook storage.
- *  - Supabase configured: private Storage bucket, one object per zone.
+ *  - DATABASE_URL set: `article_sheets` table in PostgreSQL on the VPS.
+ *  - Else Supabase configured: private Storage bucket, one object per zone.
  *  - Otherwise: local `data/articles/<zone>.xlsx` (dev fallback).
  * Retail (Kerala) falls back to the bundled public/data/size12.xlsx until an admin uploads one.
  */
@@ -46,6 +53,13 @@ async function ensureBucket() {
 }
 
 async function readUploaded(zone: Zone): Promise<StoredArticleFile | null> {
+  if (isPostgresConfigured()) {
+    const stored = await readArticleSheetFromPostgres(zone);
+    return stored
+      ? { buffer: stored.buffer, source: "uploaded", updatedAt: stored.updatedAt }
+      : null;
+  }
+
   if (isSupabaseConfigured()) {
     const supabase = createSupabaseAdminClient();
     const { data, error } = await supabase.storage
@@ -103,6 +117,11 @@ export async function writeArticleFile(
   zone: Zone,
   buffer: Buffer
 ): Promise<void> {
+  if (isPostgresConfigured()) {
+    await writeArticleSheetToPostgres(zone, buffer);
+    return;
+  }
+
   if (isSupabaseConfigured()) {
     const supabase = await ensureBucket();
     const { error } = await supabase.storage
@@ -124,6 +143,11 @@ export async function writeArticleFile(
 
 /** Removes the zone's uploaded file. The Kerala bundled default is never deleted. */
 export async function deleteArticleFile(zone: Zone): Promise<void> {
+  if (isPostgresConfigured()) {
+    await deleteArticleSheetFromPostgres(zone);
+    return;
+  }
+
   if (isSupabaseConfigured()) {
     const supabase = createSupabaseAdminClient();
     const { error } = await supabase.storage
