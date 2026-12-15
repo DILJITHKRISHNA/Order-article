@@ -40,10 +40,9 @@ export async function exportOrderToPdf(
     head: [["Field", "Value"]],
     body: [
       ["Order Number", customer.orderNumber],
-      ["Customer Name", customer.customerName || "-"],
       ["Shop Name", customer.shopName || "-"],
       ["Executive Name", customer.executiveName || "-"],
-      ["Location", customer.location],
+      ["Location", customer.location || "-"],
       ["Phone Number", customer.phoneNumber],
       ["Total Pairs", String(totalPairs)],
     ],

@@ -18,6 +18,17 @@ import {
   readSubmittedOrdersFromSupabase,
 } from "@/lib/supabase/orders-db";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
+import {
+  appendSubmittedOrderToPostgres,
+  clearSubmittedOrdersFromPostgres,
+  countSubmittedOrderItemsInPostgres,
+  countUniqueOrdersInPostgres,
+  deleteSubmittedOrderLineFromPostgres,
+  readSubmittedOrderRowsFromPostgres,
+  readSubmittedOrderRowsPageFromPostgres,
+  readSubmittedOrdersFromPostgres,
+} from "@/lib/db/orders-db";
+import { isPostgresConfigured } from "@/lib/db/pool";
 import { DEFAULT_ZONE, type Zone } from "@/lib/zones";
 import {
   getLocalOrdersJsonBuffer,
@@ -64,12 +75,19 @@ function paginateRows(
   };
 }
 
-export function getActiveStorageName(): "supabase" | "local" {
+/**
+ * Where orders are stored, in order of preference:
+ *  1. PostgreSQL on the VPS, when DATABASE_URL is set
+ *  2. Supabase, when its credentials are set
+ *  3. Local JSON file (development only; not persistent on serverless hosts)
+ */
+export function getActiveStorageName(): "postgres" | "supabase" | "local" {
+  if (isPostgresConfigured()) return "postgres";
   return isSupabaseConfigured() ? "supabase" : "local";
 }
 
 export function isCloudStorageEnabled(): boolean {
-  return isSupabaseConfigured();
+  return isPostgresConfigured() || isSupabaseConfigured();
 }
 
 async function readLocalDatabase(): Promise<OrdersDatabase> {
@@ -90,6 +108,15 @@ export async function appendSubmittedOrder(
 
   if (orderedItems.length === 0) {
     throw new Error("Order must include at least one item with quantity greater than zero");
+  }
+
+  if (isPostgresConfigured()) {
+    return appendSubmittedOrderToPostgres(
+      customer,
+      orderedItems,
+      submittedAt,
+      zone
+    );
   }
 
   if (isSupabaseConfigured()) {
@@ -131,6 +158,17 @@ export async function deleteSubmittedOrderLine(
   zone: Zone,
   id?: string
 ): Promise<void> {
+  if (isPostgresConfigured()) {
+    await deleteSubmittedOrderLineFromPostgres(
+      orderNumber,
+      sku,
+      submittedAt,
+      zone,
+      id
+    );
+    return;
+  }
+
   if (isSupabaseConfigured()) {
     await deleteSubmittedOrderLineFromSupabase(
       orderNumber,
@@ -176,6 +214,11 @@ export async function deleteSubmittedOrderLine(
 }
 
 export async function clearSubmittedOrders(zone: Zone): Promise<void> {
+  if (isPostgresConfigured()) {
+    await clearSubmittedOrdersFromPostgres(zone);
+    return;
+  }
+
   if (isSupabaseConfigured()) {
     await clearSubmittedOrdersFromSupabase(zone);
     return;
@@ -190,6 +233,10 @@ export async function clearSubmittedOrders(zone: Zone): Promise<void> {
 export async function readSubmittedOrders(
   zone: Zone
 ): Promise<SubmittedOrderRecord[]> {
+  if (isPostgresConfigured()) {
+    return dedupeSubmittedOrders(await readSubmittedOrdersFromPostgres(zone));
+  }
+
   if (isSupabaseConfigured()) {
     return dedupeSubmittedOrders(await readSubmittedOrdersFromSupabase(zone));
   }
@@ -201,6 +248,10 @@ export async function readSubmittedOrders(
 }
 
 export async function readSubmittedOrderRows(zone: Zone) {
+  if (isPostgresConfigured()) {
+    return readSubmittedOrderRowsFromPostgres(zone);
+  }
+
   if (isSupabaseConfigured()) {
     return readSubmittedOrderRowsFromSupabase(zone);
   }
@@ -215,6 +266,29 @@ export async function readSubmittedOrderRowsPage(
   pageSize: number = DEFAULT_ADMIN_PAGE_SIZE
 ): Promise<AdminOrdersPageResult> {
   const safePageSize = Math.min(100, Math.max(1, pageSize));
+
+  if (isPostgresConfigured()) {
+    const [totalLineItems, totalOrders] = await Promise.all([
+      countSubmittedOrderItemsInPostgres(zone),
+      countUniqueOrdersInPostgres(zone),
+    ]);
+    const totalPages = Math.max(1, Math.ceil(totalLineItems / safePageSize));
+    const safePage = Math.min(Math.max(1, page), totalPages);
+    const orders = await readSubmittedOrderRowsPageFromPostgres(
+      safePage,
+      safePageSize,
+      zone
+    );
+
+    return {
+      orders,
+      totalLineItems,
+      totalOrders,
+      page: safePage,
+      pageSize: safePageSize,
+      totalPages,
+    };
+  }
 
   if (isSupabaseConfigured()) {
     const totalLineItems = await countSubmittedOrderItemsInSupabase(zone);
@@ -242,9 +316,11 @@ export async function readSubmittedOrderRowsPage(
 }
 
 export async function readOrdersJsonBuffer(zone: Zone): Promise<Buffer> {
-  const database = isSupabaseConfigured()
-    ? { orders: await readSubmittedOrdersFromSupabase(zone) }
-    : await readLocalDatabase();
+  const database = isPostgresConfigured()
+    ? { orders: await readSubmittedOrdersFromPostgres(zone) }
+    : isSupabaseConfigured()
+      ? { orders: await readSubmittedOrdersFromSupabase(zone) }
+      : await readLocalDatabase();
 
   return getLocalOrdersJsonBuffer(database);
 }
