@@ -5,7 +5,7 @@ export const customerSchema = z.object({
   customerName: z.string(),
   shopName: z.string().trim().min(1, "Shop name is required"),
   executiveName: z.string(),
-  location: z.string().min(1, "Location is required"),
+  location: z.string().trim(),
   phoneNumber: z
     .string()
     .min(7, "Enter a valid phone number")

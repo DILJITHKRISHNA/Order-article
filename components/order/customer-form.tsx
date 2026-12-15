@@ -117,7 +117,6 @@ export function CustomerForm({
 
   const applyDealer = (dealer: Dealer) => {
     setCustomer({
-      customerName: dealer.customerName,
       shopName: dealer.shopName,
       location: dealer.location,
       phoneNumber: dealer.phoneNumber,
@@ -243,18 +242,6 @@ export function CustomerForm({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="customerName">Customer Name</Label>
-        <Input
-          id="customerName"
-          placeholder="Customer name (optional)"
-          {...register("customerName", {
-            onChange: (event) =>
-              setCustomer({ customerName: event.target.value }),
-          })}
-        />
-      </div>
-
-      <div className="space-y-2">
         <Label htmlFor="executiveName">Executive Name</Label>
         <Input
           id="executiveName"
@@ -270,7 +257,7 @@ export function CustomerForm({
         <Label htmlFor="location">Location</Label>
         <Input
           id="location"
-          placeholder="City or region"
+          placeholder="City or region (optional)"
           {...register("location", {
             onChange: (event) => setCustomer({ location: event.target.value }),
           })}

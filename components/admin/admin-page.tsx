@@ -291,18 +291,22 @@ export function AdminPage() {
             <Badge variant="outline">{stats.totalLineItems} line items</Badge>
             <Badge variant="outline">
               Storage:{" "}
-              {storageProvider === "supabase" ? "Supabase" : "Local server"}
+              {storageProvider === "postgres"
+                ? "PostgreSQL"
+                : storageProvider === "supabase"
+                  ? "Supabase"
+                  : "Local server"}
             </Badge>
             {supabaseStatus.configured ? (
               <Badge
                 variant={supabaseStatus.connected ? "secondary" : "destructive"}
               >
-                Supabase:{" "}
+                Database:{" "}
                 {supabaseStatus.connected ? "Connected" : "Connection failed"}
               </Badge>
             ) : (
               <Badge variant="outline">
-                Supabase: Add credentials to .env.local
+                Database: set DATABASE_URL in .env.local
               </Badge>
             )}
           </CardContent>
@@ -350,7 +354,7 @@ export function AdminPage() {
                           <TableCell>{order.customerName || "-"}</TableCell>
                           <TableCell>{order.shopName || "-"}</TableCell>
                           <TableCell>{order.executiveName || "-"}</TableCell>
-                          <TableCell>{order.location}</TableCell>
+                          <TableCell>{order.location || "-"}</TableCell>
                           <TableCell>{order.phoneNumber}</TableCell>
                           <TableCell>{order.article}</TableCell>
                           <TableCell>{order.color}</TableCell>
