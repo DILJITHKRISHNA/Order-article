@@ -25,7 +25,7 @@ export async function GET() {
   }
 }
 
-/** Add a dealer (or update the saved one with the same shop + phone). */
+/** Add a dealer (or update the saved one with the same shop name). */
 export async function POST(request: Request) {
   const session = await getSession("user");
   if (!session) {
