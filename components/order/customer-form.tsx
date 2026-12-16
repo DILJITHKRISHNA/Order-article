@@ -126,6 +126,28 @@ export function CustomerForm({
     setShowSuggestions(false);
   };
 
+  // Load fills in the saved dealer for the typed shop name. With no shop name
+  // typed, it restores the last unsubmitted order instead.
+  const handleLoadClick = async () => {
+    const normalize = (value: string) =>
+      value.trim().replace(/\s+/g, " ").toLowerCase();
+    const query = normalize(customer.shopName);
+    if (!query) {
+      onLoad();
+      return;
+    }
+
+    const list = (await fetchDealers()) ?? dealers;
+    setDealers(list);
+    const dealer = list.find((item) => normalize(item.shopName) === query);
+    if (!dealer) {
+      toast.error(`No saved dealer named "${customer.shopName.trim()}"`);
+      return;
+    }
+    applyDealer(dealer);
+    toast.success(`Loaded details for ${dealer.shopName}`);
+  };
+
   const handleNext = async () => {
     // Shows the field errors and only continues when the details are valid.
     const isValid = await trigger();
@@ -321,8 +343,8 @@ export function CustomerForm({
         <Button
           type="button"
           variant="outline"
-          onClick={onLoad}
-          disabled={!canLoad}
+          onClick={() => void handleLoadClick()}
+          disabled={!canLoad && !customer.shopName.trim()}
         >
           <FolderOpen data-icon="inline-start" />
           Load

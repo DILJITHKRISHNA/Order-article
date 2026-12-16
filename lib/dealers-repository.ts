@@ -49,6 +49,24 @@ function clean(payload: DealerPayload): DealerPayload {
   };
 }
 
+/** A dealer is identified by its shop name, ignoring case and extra spaces. */
+function shopKey(shopName: string): string {
+  return shopName.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/**
+ * One dealer per shop name. `dealers` must be newest first: the first one seen
+ * wins, so older rows for the same shop (other phone or casing) are hidden.
+ */
+function onePerShop(dealers: Dealer[]): Dealer[] {
+  const byShop = new Map<string, Dealer>();
+  for (const dealer of dealers) {
+    const key = shopKey(dealer.shopName);
+    if (!byShop.has(key)) byShop.set(key, dealer);
+  }
+  return [...byShop.values()].sort((a, b) => a.shopName.localeCompare(b.shopName));
+}
+
 // --- local fallback ---------------------------------------------------------
 
 type LocalStore = Record<string, Dealer[]>;
@@ -77,10 +95,10 @@ export async function listDealers(zone: Zone): Promise<Dealer[]> {
   if (isPostgresConfigured()) {
     const { rows } = await getPool().query<DealerRow>(
       `SELECT id, customer_name, shop_name, executive_name, location, phone_number
-       FROM dealers WHERE zone = $1 ORDER BY shop_name ASC`,
+       FROM dealers WHERE zone = $1 ORDER BY created_at DESC`,
       [zone]
     );
-    return rows.map(mapRow);
+    return onePerShop(rows.map(mapRow));
   }
 
   if (isSupabaseConfigured()) {
@@ -88,18 +106,20 @@ export async function listDealers(zone: Zone): Promise<Dealer[]> {
       .from("dealers")
       .select("id, customer_name, shop_name, executive_name, location, phone_number")
       .eq("zone", zone)
-      .order("shop_name", { ascending: true });
+      .order("created_at", { ascending: false });
     if (error) throw new Error(error.message);
-    return (data as DealerRow[]).map(mapRow);
+    return onePerShop((data as DealerRow[]).map(mapRow));
   }
 
   const store = await readLocal();
-  return [...(store[zone] ?? [])].sort((a, b) =>
-    a.shopName.localeCompare(b.shopName)
-  );
+  // Saves append to the list, so the newest entries are at the end.
+  return onePerShop([...(store[zone] ?? [])].reverse());
 }
 
-/** Adds a dealer, or updates the saved one with the same shop + phone in this zone. */
+/**
+ * Adds a dealer, or replaces the details saved for that shop name in this zone.
+ * created_at doubles as "last saved", which is what listDealers orders by.
+ */
 export async function saveDealer(
   zone: Zone,
   payload: DealerPayload
@@ -114,7 +134,8 @@ export async function saveDealer(
        ON CONFLICT (zone, shop_name, phone_number) DO UPDATE SET
          customer_name = EXCLUDED.customer_name,
          executive_name = EXCLUDED.executive_name,
-         location = EXCLUDED.location
+         location = EXCLUDED.location,
+         created_at = now()
        RETURNING id, customer_name, shop_name, executive_name, location, phone_number`,
       [
         zone,
@@ -139,6 +160,7 @@ export async function saveDealer(
           executive_name: dealer.executiveName,
           location: dealer.location,
           phone_number: dealer.phoneNumber,
+          created_at: new Date().toISOString(),
         },
         { onConflict: "zone,shop_name,phone_number" }
       )
@@ -151,14 +173,15 @@ export async function saveDealer(
   const store = await readLocal();
   const list = store[zone] ?? [];
   const existing = list.find(
-    (item) =>
-      item.shopName === dealer.shopName &&
-      item.phoneNumber === dealer.phoneNumber
+    (item) => shopKey(item.shopName) === shopKey(dealer.shopName)
   );
   const saved: Dealer = { id: existing?.id ?? randomUUID(), ...dealer };
   await writeLocal({
     ...store,
-    [zone]: [...list.filter((item) => item.id !== saved.id), saved],
+    [zone]: [
+      ...list.filter((item) => shopKey(item.shopName) !== shopKey(saved.shopName)),
+      saved,
+    ],
   });
   return saved;
 }
