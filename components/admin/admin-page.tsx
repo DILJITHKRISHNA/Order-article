@@ -6,6 +6,7 @@ import { Download, LogOut, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { ArticleSheetCard } from "@/components/admin/article-sheet-card";
+import { DealerSheetCard } from "@/components/admin/dealer-sheet-card";
 import { LOGIN_MODES } from "@/lib/auth/config";
 import { LoginCard } from "@/components/auth/login-card";
 import { AppHeader } from "@/components/layout/app-header";
@@ -313,6 +314,7 @@ export function AdminPage() {
         </Card>
 
         {zone ? <ArticleSheetCard zone={zone} /> : null}
+        {zone ? <DealerSheetCard zone={zone} /> : null}
 
         <Card>
           <CardHeader>

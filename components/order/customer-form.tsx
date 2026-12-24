@@ -116,6 +116,7 @@ export function CustomerForm({
   };
 
   const applyDealer = (dealer: Dealer) => {
+    // Saved blanks (e.g. from an uploaded sheet) never overwrite what was typed.
     setCustomer({
       shopName: dealer.shopName,
       location: dealer.location,

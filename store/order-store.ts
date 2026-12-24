@@ -24,10 +24,13 @@ interface OrderState {
   setCatalogError: (error: string | null) => void;
   selectArticle: (articleNumber: string) => boolean;
   toggleOrderRow: (article: string, color: string, sizeRange: string) => void;
-  removeOrderRow: (rowId: string) => void;
-  setRowQty: (rowId: string, qty: number) => void;
-  incrementRowQty: (rowId: string) => void;
-  decrementRowQty: (rowId: string) => void;
+  removeOrderRange: (article: string, color: string, sizeRange: string) => void;
+  changeRangeQty: (
+    article: string,
+    color: string,
+    sizeRange: string,
+    delta: number
+  ) => void;
   resetOrder: () => void;
   resetCatalog: () => void;
   hydrateOrder: (customer: CustomerDetails, rows: OrderRow[]) => void;
@@ -134,29 +137,28 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     });
   },
 
-  removeOrderRow: (rowId) =>
+  removeOrderRange: (article, color, sizeRange) => {
+    const rangeKey = buildOrderRowKey(article, color, sizeRange);
     set((state) => ({
-      rows: state.rows.filter((row) => row.id !== rowId),
-    })),
-
-  setRowQty: (rowId, qty) =>
-    set((state) => ({
-      rows: state.rows.map((row) =>
-        row.id === rowId ? { ...row, qty: clampQty(qty) } : row
+      rows: state.rows.filter(
+        (row) =>
+          buildOrderRowKey(row.article, row.color, row.sizeRange) !== rangeKey
       ),
-    })),
-
-  incrementRowQty: (rowId) => {
-    const row = get().rows.find((item) => item.id === rowId);
-    const current = row?.qty ?? MIN_ORDER_QTY;
-    get().setRowQty(rowId, current + 1);
+    }));
   },
 
-  decrementRowQty: (rowId) => {
-    const row = get().rows.find((item) => item.id === rowId);
-    const current = row?.qty ?? MIN_ORDER_QTY;
-    if (current <= MIN_ORDER_QTY) return;
-    get().setRowQty(rowId, current - 1);
+  changeRangeQty: (article, color, sizeRange, delta) => {
+    const rangeKey = buildOrderRowKey(article, color, sizeRange);
+    set((state) => {
+      const inRange = (row: OrderRow) =>
+        buildOrderRowKey(row.article, row.color, row.sizeRange) === rangeKey;
+      // Every size in the range gets the quantity shown on its summary line.
+      const current = state.rows.find(inRange)?.qty ?? MIN_ORDER_QTY;
+      const qty = clampQty(current + delta);
+      return {
+        rows: state.rows.map((row) => (inRange(row) ? { ...row, qty } : row)),
+      };
+    });
   },
 
   resetOrder: () =>

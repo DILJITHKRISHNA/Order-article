@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 
+import type { DealerSheetRow } from "@/lib/dealers/parse";
 import type { DealerPayload } from "@/schemas/dealer-schema";
 import { getWritableDataFilePath } from "@/lib/server-data-path";
 import {
   createSupabaseAdminClient,
   isSupabaseConfigured,
 } from "@/lib/supabase/server";
-import { getPool, isPostgresConfigured } from "@/lib/db/pool";
 import type { Zone } from "@/lib/zones";
 import type { Dealer } from "@/types/order";
 
@@ -18,6 +18,9 @@ import type { Dealer } from "@/types/order";
  *  - Otherwise: local `data/dealers.json` (dev fallback).
  */
 const DEALERS_FILENAME = "dealers.json";
+const IMPORT_BATCH_SIZE = 500;
+const DEALER_COLUMNS =
+  "id, customer_name, shop_name, executive_name, location, phone_number";
 
 interface DealerRow {
   id: string;
@@ -106,14 +109,73 @@ export async function listDealers(zone: Zone): Promise<Dealer[]> {
       .from("dealers")
       .select("id, customer_name, shop_name, executive_name, location, phone_number")
       .eq("zone", zone)
-      .order("created_at", { ascending: false });
+      .order("shop_name", { ascending: true });
     if (error) throw new Error(error.message);
-    return onePerShop((data as DealerRow[]).map(mapRow));
+    return (data as DealerRow[]).map(mapRow);
   }
 
   const store = await readLocal();
   // Saves append to the list, so the newest entries are at the end.
   return onePerShop([...(store[zone] ?? [])].reverse());
+}
+
+export async function countDealers(zone: Zone): Promise<number> {
+  if (isSupabaseConfigured()) {
+    const { count, error } = await createSupabaseAdminClient()
+      .from("dealers")
+      .select("id", { count: "exact", head: true })
+      .eq("zone", zone);
+    if (error) throw new Error(error.message);
+    return count ?? 0;
+  }
+
+  return (await readLocal())[zone]?.length ?? 0;
+}
+
+/**
+ * Adds or updates many dealers from an uploaded sheet (matched on shop + phone).
+ * Only the sheet's columns are written, so saved customer / executive names stay.
+ */
+export async function importDealers(
+  zone: Zone,
+  dealers: DealerSheetRow[]
+): Promise<void> {
+  if (isSupabaseConfigured()) {
+    const supabase = createSupabaseAdminClient();
+    for (let start = 0; start < dealers.length; start += IMPORT_BATCH_SIZE) {
+      const { error } = await supabase.from("dealers").upsert(
+        dealers.slice(start, start + IMPORT_BATCH_SIZE).map((dealer) => ({
+          zone,
+          shop_name: dealer.shopName,
+          location: dealer.location,
+          phone_number: dealer.phoneNumber,
+        })),
+        { onConflict: "zone,shop_name,phone_number" }
+      );
+      if (error) throw new Error(error.message);
+    }
+    return;
+  }
+
+  const store = await readLocal();
+  const byKey = new Map(
+    (store[zone] ?? []).map((item) => [
+      `${item.shopName}\n${item.phoneNumber}`,
+      item,
+    ])
+  );
+  for (const dealer of dealers) {
+    const key = `${dealer.shopName}\n${dealer.phoneNumber}`;
+    const existing = byKey.get(key);
+    byKey.set(key, {
+      customerName: "",
+      executiveName: "",
+      ...existing,
+      ...dealer,
+      id: existing?.id ?? randomUUID(),
+    });
+  }
+  await writeLocal({ ...store, [zone]: [...byKey.values()] });
 }
 
 /**
@@ -164,7 +226,7 @@ export async function saveDealer(
         },
         { onConflict: "zone,shop_name,phone_number" }
       )
-      .select("id, customer_name, shop_name, executive_name, location, phone_number")
+      .select(DEALER_COLUMNS)
       .single();
     if (error) throw new Error(error.message);
     return mapRow(data as DealerRow);

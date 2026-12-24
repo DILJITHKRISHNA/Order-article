@@ -215,7 +215,7 @@ export function ArticleCombobox({
           role="combobox"
           aria-expanded={open}
           disabled={disabled}
-          className="w-full justify-between font-normal"
+          className="h-12 w-full justify-between px-4 text-base font-normal"
           onClick={() => setOpen(true)}
         >
           {triggerLabel}
@@ -247,7 +247,7 @@ export function ArticleCombobox({
             role="combobox"
             aria-expanded={open}
             disabled={disabled}
-            className="w-full justify-between font-normal"
+            className="h-12 w-full justify-between px-4 text-base font-normal"
           >
             {triggerLabel}
           </Button>

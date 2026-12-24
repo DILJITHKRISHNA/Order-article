@@ -20,8 +20,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { selectTotalPairs } from "@/lib/order-selectors";
+import { buildOrderRowKey, selectTotalPairs } from "@/lib/order-selectors";
 import { useOrderStore } from "@/store/order-store";
+import type { OrderRow } from "@/types/order";
 
 export function OrderSummary() {
   const rows = useOrderStore((state) => state.rows);
@@ -29,31 +30,32 @@ export function OrderSummary() {
   const selectedArticleNumber = useOrderStore(
     (state) => state.selectedArticleNumber
   );
-  const removeOrderRow = useOrderStore((state) => state.removeOrderRow);
-  const incrementRowQty = useOrderStore((state) => state.incrementRowQty);
-  const decrementRowQty = useOrderStore((state) => state.decrementRowQty);
+  const removeOrderRange = useOrderStore((state) => state.removeOrderRange);
+  const changeRangeQty = useOrderStore((state) => state.changeRangeQty);
 
-  const sortedRows = useMemo(
-    () =>
-      [...rows].sort((a, b) => {
-        if (selectedArticleNumber) {
-          const aSelected = Number(a.article === selectedArticleNumber);
-          const bSelected = Number(b.article === selectedArticleNumber);
-          if (aSelected !== bSelected) return bSelected - aSelected;
-        }
+  // The store keeps one row per size; show one line per selected range (e.g. 6X10).
+  const lines = useMemo(() => {
+    const byRange = new Map<string, OrderRow>();
+    for (const row of rows) {
+      const key = buildOrderRowKey(row.article, row.color, row.sizeRange);
+      if (!byRange.has(key)) byRange.set(key, row);
+    }
 
-        const articleCompare = a.article.localeCompare(b.article, undefined, {
-          numeric: true,
-        });
-        if (articleCompare !== 0) return articleCompare;
+    return [...byRange.entries()].sort(([, a], [, b]) => {
+      if (selectedArticleNumber) {
+        const aSelected = Number(a.article === selectedArticleNumber);
+        const bSelected = Number(b.article === selectedArticleNumber);
+        if (aSelected !== bSelected) return bSelected - aSelected;
+      }
 
-        const colorCompare = a.color.localeCompare(b.color);
-        if (colorCompare !== 0) return colorCompare;
-
-        return Number(a.size) - Number(b.size);
-      }),
-    [rows, selectedArticleNumber]
-  );
+      const numeric = { numeric: true };
+      return (
+        a.article.localeCompare(b.article, undefined, numeric) ||
+        a.color.localeCompare(b.color) ||
+        a.sizeRange.localeCompare(b.sizeRange, undefined, numeric)
+      );
+    });
+  }, [rows, selectedArticleNumber]);
 
   const totalPairs = useMemo(
     () => selectTotalPairs(rows, catalog),
@@ -89,17 +91,21 @@ export function OrderSummary() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {sortedRows.map((row) => (
-                  <TableRow key={row.id}>
-                    <TableCell className="font-medium">{row.article}</TableCell>
-                    <TableCell>{row.color}</TableCell>
-                    <TableCell>{row.size}</TableCell>
+                {lines.map(([key, line]) => (
+                  <TableRow key={key}>
+                    <TableCell className="font-medium">{line.article}</TableCell>
+                    <TableCell>{line.color}</TableCell>
+                    <TableCell>{line.sizeRange}</TableCell>
                     <TableCell className="text-right">
                       <QuantityControl
-                        value={row.qty}
+                        value={line.qty}
                         min={1}
-                        onIncrement={() => incrementRowQty(row.id)}
-                        onDecrement={() => decrementRowQty(row.id)}
+                        onIncrement={() =>
+                          changeRangeQty(line.article, line.color, line.sizeRange, 1)
+                        }
+                        onDecrement={() =>
+                          changeRangeQty(line.article, line.color, line.sizeRange, -1)
+                        }
                       />
                     </TableCell>
                     <TableCell>
@@ -107,7 +113,9 @@ export function OrderSummary() {
                         type="button"
                         variant="ghost"
                         size="icon-xs"
-                        onClick={() => removeOrderRow(row.id)}
+                        onClick={() =>
+                          removeOrderRange(line.article, line.color, line.sizeRange)
+                        }
                         aria-label="Remove line"
                       >
                         <Trash2 />

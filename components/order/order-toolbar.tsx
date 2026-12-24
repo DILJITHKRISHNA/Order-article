@@ -121,8 +121,8 @@ export function OrderToolbar({
   };
 
   return (
-    <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-      <div className="flex w-full max-w-md flex-col gap-3">
+    <div className="flex flex-col gap-4">
+      <div className="flex w-full flex-col gap-3">
         <span className="text-base font-bold">Select Article</span>
         <ArticleCombobox
           catalog={catalog}
@@ -148,7 +148,7 @@ export function OrderToolbar({
           disabled={isSubmitting}
         >
           <Send data-icon="inline-start" />
-          {isSubmitting ? "Submitting..." : "Submit Order"}
+          {isSubmitting ? "Submitting..." : "Order Completed"}
         </Button>
         <Button
           type="button"
