@@ -28,7 +28,7 @@ export async function POST(request: Request) {
     const submittedAt = new Date().toISOString();
 
     await appendSubmittedOrder(
-      parsed.data.customer,
+      { ...parsed.data.customer, executiveName: session.executiveName ?? "" },
       parsed.data.items,
       submittedAt,
       session.zone

@@ -14,6 +14,7 @@ const loginSchema = z.object({
   zone: z.enum(ZONES.map((zone) => zone.id) as [string, ...string[]]),
   email: z.string().optional().default(""),
   password: z.string().optional().default(""),
+  executiveName: z.string().trim().max(80).optional().default(""),
 });
 
 /** Shared login route logic for both user and admin roles. */
@@ -27,7 +28,7 @@ export async function handleLogin(request: Request, role: Role) {
       );
     }
 
-    const { zone, email, password } = parsed.data;
+    const { zone, email, password, executiveName } = parsed.data;
     const typedZone = zone as (typeof ZONES)[number]["id"];
 
     const mode = LOGIN_MODES[role];
@@ -49,7 +50,14 @@ export async function handleLogin(request: Request, role: Role) {
       );
     }
 
-    await startSession(request, { role, zone: typedZone });
+    if (role === "user" && !executiveName) {
+      return NextResponse.json(
+        { error: "Executive name is required" },
+        { status: 400 }
+      );
+    }
+
+    await startSession(request, { role, zone: typedZone, executiveName });
     return NextResponse.json({ success: true, zone: typedZone });
   } catch (error) {
     console.error(`${role} login failed:`, error);

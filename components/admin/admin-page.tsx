@@ -331,9 +331,9 @@ export function AdminPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Order #</TableHead>
+                      <TableHead>Executive Name</TableHead>
                       <TableHead>Customer</TableHead>
                       <TableHead>Shop</TableHead>
-                      <TableHead>Executive</TableHead>
                       <TableHead>Location</TableHead>
                       <TableHead>Phone</TableHead>
                       <TableHead>Article</TableHead>
@@ -353,9 +353,11 @@ export function AdminPage() {
                           <TableCell className="font-mono text-xs">
                             {order.orderNumber}
                           </TableCell>
+                          <TableCell className="font-medium">
+                            {order.executiveName || "-"}
+                          </TableCell>
                           <TableCell>{order.customerName || "-"}</TableCell>
                           <TableCell>{order.shopName || "-"}</TableCell>
-                          <TableCell>{order.executiveName || "-"}</TableCell>
                           <TableCell>{order.location || "-"}</TableCell>
                           <TableCell>{order.phoneNumber}</TableCell>
                           <TableCell>{order.article}</TableCell>

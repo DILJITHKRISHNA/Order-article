@@ -10,5 +10,6 @@ export async function GET() {
   return NextResponse.json({
     authenticated: Boolean(session),
     zone: session?.zone ?? null,
+    executiveName: session?.executiveName ?? null,
   });
 }

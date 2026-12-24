@@ -7,6 +7,8 @@ import { isZone, type Zone } from "@/lib/zones";
 export interface Session {
   role: Role;
   zone: Zone;
+  /** Set for the user side: the executive who signed in. */
+  executiveName?: string;
 }
 
 interface TokenPayload extends Session {
@@ -68,7 +70,12 @@ function verifyToken(token: string, role: Role): Session | null {
       return null;
     }
 
-    return { role: payload.role, zone: payload.zone };
+    const executiveName =
+      typeof payload.executiveName === "string" ? payload.executiveName : "";
+    // A user session without a name (from before it was required) must sign in again.
+    if (role === "user" && !executiveName) return null;
+
+    return { role: payload.role, zone: payload.zone, executiveName };
   } catch {
     return null;
   }

@@ -121,8 +121,6 @@ export function CustomerForm({
       shopName: dealer.shopName,
       location: dealer.location,
       phoneNumber: dealer.phoneNumber,
-      // Executive can differ per order: only overwrite when the dealer has one saved.
-      ...(dealer.executiveName ? { executiveName: dealer.executiveName } : {}),
     });
     setShowSuggestions(false);
   };
@@ -268,12 +266,19 @@ export function CustomerForm({
         <Label htmlFor="executiveName">Executive Name</Label>
         <Input
           id="executiveName"
-          placeholder="Executive name (optional)"
+          placeholder="Executive name"
+          readOnly
+          className="bg-muted/50"
           {...register("executiveName", {
             onChange: (event) =>
               setCustomer({ executiveName: event.target.value }),
           })}
         />
+        {errors.executiveName && (
+          <p className="text-xs font-normal text-destructive">
+            {errors.executiveName.message}
+          </p>
+        )}
       </div>
 
       <div className="space-y-2">

@@ -74,9 +74,11 @@ function ErrorState({ message }: { message: string }) {
 
 function OrderWorkspace({
   zone,
+  executiveName,
   onLogout,
 }: {
   zone: Zone;
+  executiveName: string;
   onLogout: () => void;
 }) {
   const { catalog, isLoading, error } = useArticles();
@@ -87,9 +89,17 @@ function OrderWorkspace({
   const rows = useOrderStore((state) => state.rows);
   const customer = useOrderStore((state) => state.customer);
   const hydrateOrder = useOrderStore((state) => state.hydrateOrder);
+  const setCustomer = useOrderStore((state) => state.setCustomer);
   const showWorkspace = Boolean(selectedArticleNumber) || rows.length > 0;
 
   const [step, setStep] = useState<OrderStep>("customer");
+
+  // New, reset and restored orders all belong to the signed-in executive.
+  useEffect(() => {
+    if (customer.executiveName !== executiveName) {
+      setCustomer({ executiveName });
+    }
+  }, [customer.executiveName, executiveName, setCustomer]);
 
   // The most recent saved order other than the one being edited.
   // Re-read whenever the order changes so the Load button stays current.
@@ -254,6 +264,7 @@ function OrderWorkspace({
 
 export function OrderPage() {
   const [zone, setZone] = useState<Zone | null>(null);
+  const [executiveName, setExecutiveName] = useState("");
   const [isCheckingSession, setIsCheckingSession] = useState(true);
   const resetOrder = useOrderStore((state) => state.resetOrder);
   const resetCatalog = useOrderStore((state) => state.resetCatalog);
@@ -267,8 +278,18 @@ export function OrderPage() {
           credentials: "include",
           cache: "no-store",
         });
-        const data = (await response.json()) as { zone: unknown };
-        if (!cancelled && isZone(data.zone)) setZone(data.zone);
+        const data = (await response.json()) as {
+          zone: unknown;
+          executiveName: unknown;
+        };
+        if (
+          !cancelled &&
+          isZone(data.zone) &&
+          typeof data.executiveName === "string"
+        ) {
+          setExecutiveName(data.executiveName);
+          setZone(data.zone);
+        }
       } catch {
         // Treated as logged out.
       } finally {
@@ -283,10 +304,11 @@ export function OrderPage() {
   }, []);
 
   const handleLogin = useCallback(
-    (nextZone: Zone) => {
+    (nextZone: Zone, nextExecutiveName: string) => {
       // Drafts are saved per zone and picked up again by the workspace.
       resetOrder();
       resetCatalog();
+      setExecutiveName(nextExecutiveName);
       setZone(nextZone);
     },
     [resetCatalog, resetOrder]
@@ -318,10 +340,11 @@ export function OrderPage() {
         <main className="mx-auto flex max-w-md px-4 py-16 sm:px-6">
           <LoginCard
             title="Sign In"
-            description="Choose your zone to place orders."
+            description="Choose your zone and enter your name to place orders."
             icon={UserRound}
             endpoint="/api/auth/login"
             mode={LOGIN_MODES.user}
+            askExecutiveName
             onSuccess={handleLogin}
           />
         </main>
@@ -329,5 +352,11 @@ export function OrderPage() {
     );
   }
 
-  return <OrderWorkspace zone={zone} onLogout={() => void handleLogout()} />;
+  return (
+    <OrderWorkspace
+      zone={zone}
+      executiveName={executiveName}
+      onLogout={() => void handleLogout()}
+    />
+  );
 }

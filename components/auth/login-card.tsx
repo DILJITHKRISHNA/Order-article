@@ -23,7 +23,9 @@ interface LoginCardProps {
   icon: LucideIcon;
   endpoint: string;
   mode: LoginMode;
-  onSuccess: (zone: Zone) => void | Promise<void>;
+  /** Require the executive's name to sign in (user side). */
+  askExecutiveName?: boolean;
+  onSuccess: (zone: Zone, executiveName: string) => void | Promise<void>;
 }
 
 export function LoginCard({
@@ -32,8 +34,10 @@ export function LoginCard({
   icon: Icon,
   endpoint,
   mode,
+  askExecutiveName = false,
   onSuccess,
 }: LoginCardProps) {
+  const [executiveName, setExecutiveName] = useState("");
   const [zone, setZone] = useState<Zone>(DEFAULT_ZONE);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -42,6 +46,11 @@ export function LoginCard({
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    const name = executiveName.trim();
+    if (askExecutiveName && !name) {
+      toast.error("Enter your executive name to sign in");
+      return;
+    }
     setIsSubmitting(true);
 
     try {
@@ -49,7 +58,12 @@ export function LoginCard({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ zone, email: email.trim(), password }),
+        body: JSON.stringify({
+          zone,
+          email: email.trim(),
+          password,
+          executiveName: name,
+        }),
       });
 
       const data = (await response.json()) as { error?: string };
@@ -60,7 +74,7 @@ export function LoginCard({
       }
 
       setPassword("");
-      await onSuccess(zone);
+      await onSuccess(zone, name);
     } catch {
       toast.error("Unable to reach the server. Please try again.");
     } finally {
@@ -96,6 +110,20 @@ export function LoginCard({
               ))}
             </select>
           </div>
+          {askExecutiveName ? (
+            <div className="space-y-2">
+              <Label htmlFor="login-executive">Executive Name</Label>
+              <Input
+                id="login-executive"
+                value={executiveName}
+                onChange={(event) => setExecutiveName(event.target.value)}
+                placeholder="Enter your name"
+                autoComplete="name"
+                maxLength={80}
+                required
+              />
+            </div>
+          ) : null}
           {mode === "email-password" ? (
             <div className="space-y-2">
               <Label htmlFor="login-email">Email</Label>
