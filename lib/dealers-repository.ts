@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 
+import { getPool, isPostgresConfigured } from "@/lib/db/pool";
 import type { DealerSheetRow } from "@/lib/dealers/parse";
 import type { DealerPayload } from "@/schemas/dealer-schema";
 import { getWritableDataFilePath } from "@/lib/server-data-path";
@@ -8,6 +9,7 @@ import {
   createSupabaseAdminClient,
   isSupabaseConfigured,
 } from "@/lib/supabase/server";
+import { fetchAllRows } from "@/lib/supabase/fetch-all-rows";
 import type { Zone } from "@/lib/zones";
 import type { Dealer } from "@/types/order";
 
@@ -105,13 +107,13 @@ export async function listDealers(zone: Zone): Promise<Dealer[]> {
   }
 
   if (isSupabaseConfigured()) {
-    const { data, error } = await createSupabaseAdminClient()
-      .from("dealers")
-      .select("id, customer_name, shop_name, executive_name, location, phone_number")
-      .eq("zone", zone)
-      .order("shop_name", { ascending: true });
-    if (error) throw new Error(error.message);
-    return (data as DealerRow[]).map(mapRow);
+    // Paged: an uploaded sheet can exceed Supabase's 1000-row response limit.
+    const rows = await fetchAllRows<DealerRow>(
+      createSupabaseAdminClient(),
+      "dealers",
+      { select: DEALER_COLUMNS, orderBy: "created_at", ascending: false, zone }
+    );
+    return onePerShop(rows.map(mapRow));
   }
 
   const store = await readLocal();
@@ -119,17 +121,9 @@ export async function listDealers(zone: Zone): Promise<Dealer[]> {
   return onePerShop([...(store[zone] ?? [])].reverse());
 }
 
+/** Number of dealers users can actually pick (one per shop name). */
 export async function countDealers(zone: Zone): Promise<number> {
-  if (isSupabaseConfigured()) {
-    const { count, error } = await createSupabaseAdminClient()
-      .from("dealers")
-      .select("id", { count: "exact", head: true })
-      .eq("zone", zone);
-    if (error) throw new Error(error.message);
-    return count ?? 0;
-  }
-
-  return (await readLocal())[zone]?.length ?? 0;
+  return (await listDealers(zone)).length;
 }
 
 /**
@@ -140,6 +134,24 @@ export async function importDealers(
   zone: Zone,
   dealers: DealerSheetRow[]
 ): Promise<void> {
+  if (isPostgresConfigured()) {
+    // One statement, so a failed upload leaves nothing half imported.
+    await getPool().query(
+      `INSERT INTO dealers (zone, shop_name, location, phone_number)
+       SELECT $1::text, * FROM unnest($2::text[], $3::text[], $4::text[])
+       ON CONFLICT (zone, shop_name, phone_number) DO UPDATE SET
+         location = EXCLUDED.location,
+         created_at = now()`,
+      [
+        zone,
+        dealers.map((dealer) => dealer.shopName),
+        dealers.map((dealer) => dealer.location),
+        dealers.map((dealer) => dealer.phoneNumber),
+      ]
+    );
+    return;
+  }
+
   if (isSupabaseConfigured()) {
     const supabase = createSupabaseAdminClient();
     for (let start = 0; start < dealers.length; start += IMPORT_BATCH_SIZE) {
@@ -149,6 +161,7 @@ export async function importDealers(
           shop_name: dealer.shopName,
           location: dealer.location,
           phone_number: dealer.phoneNumber,
+          created_at: new Date().toISOString(),
         })),
         { onConflict: "zone,shop_name,phone_number" }
       );
@@ -167,6 +180,7 @@ export async function importDealers(
   for (const dealer of dealers) {
     const key = `${dealer.shopName}\n${dealer.phoneNumber}`;
     const existing = byKey.get(key);
+    byKey.delete(key);
     byKey.set(key, {
       customerName: "",
       executiveName: "",
