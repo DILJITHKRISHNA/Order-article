@@ -112,13 +112,17 @@ function ArticleCommandList({
   );
 
   return (
-    <Command shouldFilter={false} filter={() => 1}>
+    <Command
+      shouldFilter={false}
+      filter={() => 1}
+      className="**:data-[slot=input-group]:h-12! sm:**:data-[slot=input-group]:h-10! **:data-[slot=command-input]:text-base"
+    >
       <CommandInput
         placeholder="Search by article number..."
         value={search}
         onValueChange={setSearch}
       />
-      <CommandList>
+      <CommandList className="max-h-[50dvh] sm:max-h-[min(18rem,calc(var(--available-height,22rem)-4rem))]">
         <CommandEmpty>No article found.</CommandEmpty>
         <CommandGroup>
           {articles.map((article) => {
@@ -130,6 +134,7 @@ function ArticleCommandList({
                 key={article.articleNumber}
                 value={article.articleNumber}
                 disabled={isDisabled}
+                className="min-h-12 text-base sm:min-h-9 sm:text-sm"
                 onSelect={() => {
                   if (isDisabled) return;
                   onSelect(article.articleNumber);
@@ -163,7 +168,6 @@ export function ArticleCombobox({
   disabled = false,
 }: ArticleComboboxProps) {
   const [open, setOpen] = React.useState(false);
-  const popoverContentRef = React.useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
 
   const disabledSet = React.useMemo(
@@ -175,29 +179,6 @@ export function ArticleCombobox({
     onSelect(articleNumber);
     setOpen(false);
   };
-
-  React.useEffect(() => {
-    if (!open || isMobile) return;
-
-    const closeOnScroll = (event: Event) => {
-      const target = event.target;
-      const popover = popoverContentRef.current;
-
-      // cmdk scrolls the results list as you type; that must not dismiss the popover.
-      if (
-        popover &&
-        target instanceof Node &&
-        popover.contains(target)
-      ) {
-        return;
-      }
-
-      setOpen(false);
-    };
-
-    window.addEventListener("scroll", closeOnScroll, true);
-    return () => window.removeEventListener("scroll", closeOnScroll, true);
-  }, [open, isMobile]);
 
   const triggerLabel = (
     <>
@@ -225,6 +206,8 @@ export function ArticleCombobox({
           onOpenChange={setOpen}
           title="Select Article"
           description="Search by article number"
+          // Near the top so the phone keyboard does not cover the results.
+          className="top-4"
         >
           <ArticleCommandList
             catalog={catalog}
@@ -254,9 +237,10 @@ export function ArticleCombobox({
         }
       />
       <PopoverContent
-        ref={popoverContentRef}
         className="w-[var(--anchor-width)] p-0"
         align="start"
+        // Always open under the box instead of flipping up over the header.
+        collisionAvoidance={{ side: "none" }}
       >
         <ArticleCommandList
           catalog={catalog}
