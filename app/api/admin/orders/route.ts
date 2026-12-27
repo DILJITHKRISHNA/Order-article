@@ -5,9 +5,14 @@ import { syncAdminOrdersExcel } from "@/lib/admin-orders-store";
 import { getAdminSession } from "@/lib/admin-auth";
 import {
   DEFAULT_ADMIN_PAGE_SIZE,
+  appendSubmittedOrder,
   deleteSubmittedOrderLine,
+  readFilteredOrderRows,
+  readFilteredOrderRowsPage,
   readSubmittedOrderRowsPage,
 } from "@/lib/orders-repository";
+import { filtersFromParams } from "@/lib/admin-order-filters";
+import { submitOrderSchema } from "@/schemas/submit-order-schema";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,11 +45,19 @@ export async function GET(request: Request) {
   }
 
   try {
-    const { page, pageSize } = parsePagination(
-      new URL(request.url).searchParams
-    );
-    const result = await readSubmittedOrderRowsPage(
+    const { searchParams } = new URL(request.url);
+    const { page, pageSize } = parsePagination(searchParams);
+    // Printing needs every matching row, not one page.
+    if (searchParams.get("all") === "1") {
+      const { rows } = await readFilteredOrderRows(
+        session.zone,
+        filtersFromParams(searchParams)
+      );
+      return NextResponse.json({ orders: rows });
+    }
+    const result = await readFilteredOrderRowsPage(
       session.zone,
+      filtersFromParams(searchParams),
       page,
       pageSize
     );
@@ -54,6 +67,40 @@ export async function GET(request: Request) {
     console.error("Failed to read admin orders:", error);
     return NextResponse.json(
       { error: "Failed to read orders" },
+      { status: 500 }
+    );
+  }
+}
+
+/** An order entered by hand, always into the admin's own zone. */
+export async function POST(request: Request) {
+  const session = await getAdminSession();
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const parsed = submitOrderSchema.safeParse(await request.json());
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "Invalid order data" },
+        { status: 400 }
+      );
+    }
+
+    await appendSubmittedOrder(
+      parsed.data.customer,
+      parsed.data.items,
+      new Date().toISOString(),
+      session.zone
+    );
+    await syncAdminOrdersExcel(session.zone);
+
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.error("Failed to add admin order:", error);
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Failed to add order" },
       { status: 500 }
     );
   }

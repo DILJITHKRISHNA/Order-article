@@ -9,7 +9,7 @@ export type Role = "user" | "admin";
  *
  * One account per zone (current setup):
  *   USER_RETAIL_EMAIL / USER_RETAIL_PASSWORD
- *   ADMIN_CHENNAI_EMAIL / ADMIN_CHENNAI_PASSWORD
+ *   ADMIN_RETAIL_EMAIL / ADMIN_RETAIL_PASSWORD
  *
  * Several accounts per zone (future: many executives, one admin) - set
  * <ROLE>_<ZONE>_ACCOUNTS to a JSON array. It is used in addition to the pair above:

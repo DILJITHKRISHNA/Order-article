@@ -1,3 +1,8 @@
+import {
+  applyOrderFilters,
+  withOrderPairs,
+  type OrderFilters,
+} from "@/lib/admin-order-filters";
 import type { AdminOrderRow, CustomerDetails, OrderLineItem, SubmittedOrderRecord } from "@/types/order";
 import {
   createSubmittedOrderRecord,
@@ -47,6 +52,10 @@ export interface AdminOrdersPageResult {
   page: number;
   pageSize: number;
   totalPages: number;
+  /** Line items in the zone before filtering. */
+  unfilteredLineItems?: number;
+  /** Pairs across every matching line, not just this page. */
+  totalPairs?: number;
 }
 
 /** Legacy local records have no zone; they belong to the default zone. */
@@ -313,6 +322,32 @@ export async function readSubmittedOrderRowsPage(
 
   const allRows = flattenSubmittedOrders(await readSubmittedOrders(zone));
   return paginateRows(allRows, page, safePageSize);
+}
+
+/** Every row matching the filters, across all pages. */
+export async function readFilteredOrderRows(zone: Zone, filters: OrderFilters) {
+  const allRows = withOrderPairs(await readSubmittedOrderRows(zone));
+  // The local file is oldest first; the databases already return newest first.
+  allRows.sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt));
+  return {
+    rows: applyOrderFilters(allRows, filters),
+    unfilteredLineItems: allRows.length,
+  };
+}
+
+/** Filtering needs every row: order totals and sorting span pages. */
+export async function readFilteredOrderRowsPage(
+  zone: Zone,
+  filters: OrderFilters,
+  page: number,
+  pageSize: number = DEFAULT_ADMIN_PAGE_SIZE
+): Promise<AdminOrdersPageResult> {
+  const { rows, unfilteredLineItems } = await readFilteredOrderRows(zone, filters);
+  return {
+    ...paginateRows(rows, page, Math.min(100, Math.max(1, pageSize))),
+    unfilteredLineItems,
+    totalPairs: rows.reduce((total, row) => total + row.qty, 0),
+  };
 }
 
 export async function readOrdersJsonBuffer(zone: Zone): Promise<Buffer> {

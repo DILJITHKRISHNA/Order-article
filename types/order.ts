@@ -52,6 +52,8 @@ export interface AdminOrderRow {
   qty: number;
   sku: string;
   submittedAt: string;
+  /** Total pairs in the whole order; filled in for the admin table. */
+  orderPairs?: number;
 }
 
 /** A saved customer (dealer) used to autofill the customer form. Scoped per zone. */

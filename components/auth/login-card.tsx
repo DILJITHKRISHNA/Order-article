@@ -93,23 +93,26 @@ export function LoginCard({
       </CardHeader>
       <CardContent>
         <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="login-zone">Zone</Label>
-            <select
-              id="login-zone"
-              value={zone}
-              onChange={(event) => {
-                if (isZone(event.target.value)) setZone(event.target.value);
-              }}
-              className="h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-            >
-              {ZONES.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Nothing to choose while there is only one zone. */}
+          {ZONES.length > 1 ? (
+            <div className="space-y-2">
+              <Label htmlFor="login-zone">Zone</Label>
+              <select
+                id="login-zone"
+                value={zone}
+                onChange={(event) => {
+                  if (isZone(event.target.value)) setZone(event.target.value);
+                }}
+                className="h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+              >
+                {ZONES.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
           {askExecutiveName ? (
             <div className="space-y-2">
               <Label htmlFor="login-executive">Executive Name</Label>

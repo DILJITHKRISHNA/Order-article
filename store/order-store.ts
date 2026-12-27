@@ -31,6 +31,8 @@ interface OrderState {
     sizeRange: string,
     delta: number
   ) => void;
+  removeOrderRow: (rowId: string) => void;
+  changeRowQty: (rowId: string, delta: number) => void;
   resetOrder: () => void;
   resetCatalog: () => void;
   hydrateOrder: (customer: CustomerDetails, rows: OrderRow[]) => void;
@@ -160,6 +162,16 @@ export const useOrderStore = create<OrderState>((set, get) => ({
       };
     });
   },
+
+  removeOrderRow: (rowId) =>
+    set((state) => ({ rows: state.rows.filter((row) => row.id !== rowId) })),
+
+  changeRowQty: (rowId, delta) =>
+    set((state) => ({
+      rows: state.rows.map((row) =>
+        row.id === rowId ? { ...row, qty: clampQty(row.qty + delta) } : row
+      ),
+    })),
 
   resetOrder: () =>
     set({

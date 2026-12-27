@@ -34,7 +34,7 @@ create unique index if not exists idx_submitted_order_items_order_sku
 --   on submitted_order_items (order_number, sku);
 
 -- ---------------------------------------------------------------------------
--- Zones (retail = Kerala / chennai / selam). Run once on existing databases:
+-- Zone column (retail = Kerala). Run once on existing databases:
 -- ---------------------------------------------------------------------------
 alter table submitted_order_items
   add column if not exists zone text not null default 'retail';

@@ -1,12 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Download, LogOut, ShieldCheck, Trash2 } from "lucide-react";
+import { Download, LogOut, Plus, Printer, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
+import { AddOrderDialog } from "@/components/admin/add-order-dialog";
 import { ArticleSheetCard } from "@/components/admin/article-sheet-card";
+import { OrderFilterBar } from "@/components/admin/order-filter-bar";
 import { DealerSheetCard } from "@/components/admin/dealer-sheet-card";
+import { SummaryViewCard } from "@/components/admin/summary-view-card";
+import {
+  EMPTY_ORDER_FILTERS,
+  filtersToParams,
+  isFiltering,
+  type OrderFilters,
+} from "@/lib/admin-order-filters";
+import { printOrders } from "@/lib/print-orders";
 import { LOGIN_MODES } from "@/lib/auth/config";
 import { LoginCard } from "@/components/auth/login-card";
 import { AppHeader } from "@/components/layout/app-header";
@@ -40,6 +50,8 @@ interface AdminOrdersResponse {
   page: number;
   pageSize: number;
   totalPages: number;
+  unfilteredLineItems?: number;
+  totalPairs?: number;
 }
 
 function applyOrdersResponse(
@@ -83,16 +95,30 @@ export function AdminPage() {
     message: string;
   }>({ configured: false, connected: false, message: "" });
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
+  const [filters, setFilters] = useState<OrderFilters>(EMPTY_ORDER_FILTERS);
+  const [allLineItems, setAllLineItems] = useState(0);
+  const [isAddingOrder, setIsAddingOrder] = useState(false);
+  const [totalPairs, setTotalPairs] = useState(0);
+  // Read through a ref so typing in a filter doesn't re-run the session setup.
+  const filtersRef = useRef(filters);
+  const requestRef = useRef(0);
+  const filterTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const applyOrders = useCallback((data: AdminOrdersResponse) => {
     applyOrdersResponse(data, setOrders, setStats, setPagination);
+    setAllLineItems(data.unfilteredLineItems ?? data.totalLineItems);
+    setTotalPairs(data.totalPairs ?? 0);
     setIsAuthenticated(true);
   }, []);
 
   const loadOrders = useCallback(
     async (page = pagination.page, pageSize = pagination.pageSize) => {
+      const request = ++requestRef.current;
+      const params = filtersToParams(filtersRef.current);
+      params.set("page", String(page));
+      params.set("pageSize", String(pageSize));
       const response = await fetch(
-        `/api/admin/orders?page=${page}&pageSize=${pageSize}`,
+        `/api/admin/orders?${params}`,
         {
           credentials: "include",
           cache: "no-store",
@@ -109,7 +135,8 @@ export function AdminPage() {
       }
 
       const data = (await response.json()) as AdminOrdersResponse;
-      applyOrders(data);
+      // A newer request has started; its result wins.
+      if (request === requestRef.current) applyOrders(data);
       return true;
     },
     [applyOrders, pagination.page, pagination.pageSize]
@@ -165,6 +192,15 @@ export function AdminPage() {
     void init();
   }, [loadOrders, loadStorageStatus]);
 
+  const handleFiltersChange = (next: OrderFilters) => {
+    setFilters(next);
+    filtersRef.current = next;
+    clearTimeout(filterTimerRef.current);
+    filterTimerRef.current = setTimeout(() => {
+      loadOrders(1).catch(() => toast.error("Failed to filter orders"));
+    }, 300);
+  };
+
   const handleLoginSuccess = async (loggedInZone: Zone) => {
     router.refresh();
 
@@ -179,6 +215,12 @@ export function AdminPage() {
     toast.success(`Admin access granted – ${getZoneLabel(loggedInZone)}`);
   };
 
+  const handleFiltersReset = () => {
+    clearTimeout(filterTimerRef.current);
+    filtersRef.current = EMPTY_ORDER_FILTERS;
+    setFilters(EMPTY_ORDER_FILTERS);
+  };
+
   const handleLogout = async () => {
     await fetch("/api/admin/logout", {
       method: "POST",
@@ -187,9 +229,40 @@ export function AdminPage() {
     setIsAuthenticated(false);
     setZone(null);
     setOrders([]);
+    handleFiltersReset();
     setStats({ totalLineItems: 0, totalOrders: 0 });
     router.refresh();
     toast.success("Logged out");
+  };
+
+  const handlePrint = async () => {
+    try {
+      const params = filtersToParams(filtersRef.current);
+      params.set("all", "1");
+      const response = await fetch(`/api/admin/orders?${params}`, {
+        credentials: "include",
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error();
+
+      const { orders: rows } = (await response.json()) as {
+        orders: AdminOrderRow[];
+      };
+      if (rows.length === 0) {
+        toast.error("No orders to print");
+        return;
+      }
+
+      const orderCount = new Set(rows.map((row) => row.orderNumber)).size;
+      const pairs = rows.reduce((total, row) => total + row.qty, 0);
+      printOrders(
+        rows,
+        `Submitted Orders – ${zone ? getZoneLabel(zone) : ""}`,
+        `${isFiltering(filtersRef.current) ? "Filtered" : "All orders"} · ${orderCount} orders · ${rows.length} lines · ${pairs} pairs · printed ${new Date().toLocaleString()}`
+      );
+    } catch {
+      toast.error("Failed to prepare the print view");
+    }
   };
 
   const handleDownload = () => {
@@ -223,7 +296,8 @@ export function AdminPage() {
         throw new Error(data.error ?? "Failed to delete order line");
       }
 
-      applyOrders(data);
+      // Reload so the current filters stay applied.
+      await loadOrders(pagination.page);
       toast.success("Order line deleted");
     } catch (error) {
       toast.error(
@@ -253,7 +327,7 @@ export function AdminPage() {
         <main className="mx-auto flex max-w-md px-4 py-16 sm:px-6">
           <LoginCard
             title="Admin Access"
-            description="Choose your zone and enter its password to manage orders and articles."
+            description="Enter the password to manage orders and articles."
             icon={ShieldCheck}
             endpoint="/api/admin/login"
             mode={LOGIN_MODES.admin}
@@ -315,18 +389,52 @@ export function AdminPage() {
 
         {zone ? <ArticleSheetCard zone={zone} /> : null}
         {zone ? <DealerSheetCard zone={zone} /> : null}
+        {zone ? <SummaryViewCard zone={zone} /> : null}
 
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
             <CardTitle>All Submitted Orders</CardTitle>
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                className="flex gap-3 rounded-lg border bg-muted/50 px-3 py-1.5 text-sm"
+                aria-live="polite"
+              >
+                <span className="font-medium">
+                  {isFiltering(filters) ? "Filtered total:" : "Total:"}
+                </span>
+                <span className="tabular-nums">
+                  {stats.totalOrders} {stats.totalOrders === 1 ? "order" : "orders"}
+                </span>
+                <span className="font-semibold tabular-nums">{totalPairs} pairs</span>
+              </div>
+              <Button type="button" onClick={() => setIsAddingOrder(true)}>
+                <Plus data-icon="inline-start" />
+                Add Order
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={stats.totalLineItems === 0}
+                onClick={() => void handlePrint()}
+              >
+                <Printer data-icon="inline-start" />
+                Print
+              </Button>
+            </div>
           </CardHeader>
           <CardContent>
-            {stats.totalLineItems === 0 ? (
+            {allLineItems === 0 ? (
               <p className="py-12 text-center text-sm text-muted-foreground">
                 No orders submitted yet.
               </p>
             ) : (
               <div className="space-y-4">
+                <OrderFilterBar filters={filters} onChange={handleFiltersChange} />
+                {isFiltering(filters) && stats.totalLineItems === 0 ? (
+                  <p className="py-6 text-center text-sm text-muted-foreground">
+                    No orders match these filters.
+                  </p>
+                ) : null}
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -340,6 +448,7 @@ export function AdminPage() {
                       <TableHead>Color</TableHead>
                       <TableHead>Size</TableHead>
                       <TableHead className="text-right">Qty</TableHead>
+                      <TableHead className="text-right">Order Pairs</TableHead>
                       <TableHead>Submitted</TableHead>
                       <TableHead className="w-10" />
                     </TableRow>
@@ -365,6 +474,9 @@ export function AdminPage() {
                           <TableCell>{order.size}</TableCell>
                           <TableCell className="text-right tabular-nums">
                             {order.qty}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {order.orderPairs ?? "-"}
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground">
                             {new Date(order.submittedAt).toLocaleString()}
@@ -429,6 +541,14 @@ export function AdminPage() {
           </CardContent>
         </Card>
       </main>
+      {isAddingOrder ? (
+        <AddOrderDialog
+          onClose={() => setIsAddingOrder(false)}
+          onAdded={() => {
+            loadOrders(1).catch(() => toast.error("Failed to refresh orders"));
+          }}
+        />
+      ) : null}
     </div>
   );
 }

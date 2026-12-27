@@ -1,7 +1,5 @@
 export const ZONES = [
   { id: "retail", label: "Retail" },
-  { id: "chennai", label: "Chennai" },
-  { id: "selam", label: "Selam" },
 ] as const;
 
 export type Zone = (typeof ZONES)[number]["id"];

@@ -17,6 +17,7 @@ import { AppHeader } from "@/components/layout/app-header";
 import { ActiveArticlePanel } from "@/components/order/active-article-panel";
 import { CustomerForm } from "@/components/order/customer-form";
 import { OrderSummary } from "@/components/order/order-summary";
+import { useSummaryMode } from "@/hooks/use-summary-mode";
 import { OrderToolbar } from "@/components/order/order-toolbar";
 import {
   Card,
@@ -93,6 +94,7 @@ function OrderWorkspace({
   const showWorkspace = Boolean(selectedArticleNumber) || rows.length > 0;
 
   const [step, setStep] = useState<OrderStep>("customer");
+  const summaryMode = useSummaryMode(`${step}:${customer.orderNumber}`);
 
   // New, reset and restored orders all belong to the signed-in executive.
   useEffect(() => {
@@ -240,7 +242,7 @@ function OrderWorkspace({
                   {showWorkspace ? (
                     <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
                       <ActiveArticlePanel catalog={catalog} />
-                      <OrderSummary />
+                      <OrderSummary mode={summaryMode} />
                     </div>
                   ) : (
                     <div className="flex flex-col items-center justify-center rounded-lg border border-dashed bg-background px-6 py-16 text-center">
@@ -340,7 +342,7 @@ export function OrderPage() {
         <main className="mx-auto flex max-w-md px-4 py-16 sm:px-6">
           <LoginCard
             title="Sign In"
-            description="Choose your zone and enter your name to place orders."
+            description="Enter your name to place orders."
             icon={UserRound}
             endpoint="/api/auth/login"
             mode={LOGIN_MODES.user}

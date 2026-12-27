@@ -119,6 +119,9 @@ function ArticleCommandList({
     >
       <CommandInput
         placeholder="Search by article number..."
+        // Opens the number pad on phones. Digits also match codes like PW8000.
+        inputMode="numeric"
+        pattern="[0-9]*"
         value={search}
         onValueChange={setSearch}
       />
