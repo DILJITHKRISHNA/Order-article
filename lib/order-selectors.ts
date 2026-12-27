@@ -1,5 +1,5 @@
 import { getArticleGroup } from "@/lib/articles-loader";
-import { sizeMatchesRange } from "@/lib/size-range";
+import { parseSizeRange, sizeMatchesRange } from "@/lib/size-range";
 import type { ArticleGroup } from "@/types/article";
 import type { OrderLineItem, OrderRow } from "@/types/order";
 
@@ -12,6 +12,9 @@ export function getSplitSizesForRange(
   const articleGroup = getArticleGroup(catalog, article);
   if (!articleGroup) return [];
 
+  // Keeps a range like 11X1 in the order 11, 12, 13, 1.
+  const order = parseSizeRange(sizeRange);
+
   return articleGroup.splitVariants
     .filter(
       (variant) =>
@@ -19,7 +22,7 @@ export function getSplitSizesForRange(
     )
     .map((variant) => variant.size)
     .filter((size, index, sizes) => sizes.indexOf(size) === index)
-    .sort((a, b) => Number(a) - Number(b));
+    .sort((a, b) => order.indexOf(Number(a)) - order.indexOf(Number(b)));
 }
 
 export function selectOrderLineItems(
