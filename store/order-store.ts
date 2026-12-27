@@ -120,14 +120,9 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         buildOrderRowKey(row.article, row.color, row.sizeRange) === rowKey
     );
 
-    // Already selected: quantity is changed only in the order summary. The
-    // range moves to the end, which the summary shows first (last clicked).
+    // A second click removes the size; quantity is changed in the order summary.
     if (hasRows) {
-      const clicked = (row: OrderRow) =>
-        buildOrderRowKey(row.article, row.color, row.sizeRange) === rowKey;
-      set({
-        rows: [...rows.filter((row) => !clicked(row)), ...rows.filter(clicked)],
-      });
+      get().removeOrderRange(article, color, sizeRange);
       return;
     }
 
