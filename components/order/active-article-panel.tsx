@@ -63,8 +63,8 @@ export function ActiveArticlePanel({ catalog }: ActiveArticlePanelProps) {
           )}
         </CardTitle>
         <CardDescription>
-          Select the colors and sizes you need. Click the same size again to add
-          more quantity.
+          Select the colors and sizes you need, then set quantities in the order
+          summary.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

@@ -12,6 +12,7 @@ export type OrderSort = (typeof ORDER_SORTS)[number]["id"];
 /** Raw form values; a blank string means "not filtered". */
 export interface OrderFilters {
   customer: string;
+  location: string;
   minQty: string;
   maxQty: string;
   minPairs: string;
@@ -21,6 +22,7 @@ export interface OrderFilters {
 
 export const EMPTY_ORDER_FILTERS: OrderFilters = {
   customer: "",
+  location: "",
   minQty: "",
   maxQty: "",
   minPairs: "",
@@ -28,7 +30,14 @@ export const EMPTY_ORDER_FILTERS: OrderFilters = {
   sort: "newest",
 };
 
-const FIELDS = ["customer", "minQty", "maxQty", "minPairs", "maxPairs"] as const;
+const FIELDS = [
+  "customer",
+  "location",
+  "minQty",
+  "maxQty",
+  "minPairs",
+  "maxPairs",
+] as const;
 
 export function isFiltering(filters: OrderFilters): boolean {
   return (
@@ -73,6 +82,7 @@ export function applyOrderFilters(
     (min.trim() === "" || value >= Number(min)) &&
     (max.trim() === "" || value <= Number(max));
   const query = filters.customer.trim().toLowerCase();
+  const place = filters.location.trim().toLowerCase();
   const name = (row: AdminOrderRow) => row.shopName || row.customerName;
 
   const matches = rows.filter(
@@ -80,6 +90,7 @@ export function applyOrderFilters(
       (!query ||
         row.shopName.toLowerCase().includes(query) ||
         row.customerName.toLowerCase().includes(query)) &&
+      (!place || row.location.toLowerCase().includes(place)) &&
       inRange(row.qty, filters.minQty, filters.maxQty) &&
       inRange(row.orderPairs ?? 0, filters.minPairs, filters.maxPairs)
   );

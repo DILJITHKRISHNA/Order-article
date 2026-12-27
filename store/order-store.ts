@@ -120,13 +120,13 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         buildOrderRowKey(row.article, row.color, row.sizeRange) === rowKey
     );
 
+    // Already selected: quantity is changed only in the order summary. The
+    // range moves to the end, which the summary shows first (last clicked).
     if (hasRows) {
+      const clicked = (row: OrderRow) =>
+        buildOrderRowKey(row.article, row.color, row.sizeRange) === rowKey;
       set({
-        rows: rows.map((row) =>
-          buildOrderRowKey(row.article, row.color, row.sizeRange) === rowKey
-            ? { ...row, qty: row.qty + 1 }
-            : row
-        ),
+        rows: [...rows.filter((row) => !clicked(row)), ...rows.filter(clicked)],
       });
       return;
     }

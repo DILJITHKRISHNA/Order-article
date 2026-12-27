@@ -36,9 +36,6 @@ interface SummaryLine {
 export function OrderSummary({ mode }: { mode: SummaryMode }) {
   const rows = useOrderStore((state) => state.rows);
   const catalog = useOrderStore((state) => state.catalog);
-  const selectedArticleNumber = useOrderStore(
-    (state) => state.selectedArticleNumber
-  );
   const removeOrderRange = useOrderStore((state) => state.removeOrderRange);
   const changeRangeQty = useOrderStore((state) => state.changeRangeQty);
   const removeOrderRow = useOrderStore((state) => state.removeOrderRow);
@@ -53,8 +50,9 @@ export function OrderSummary({ mode }: { mode: SummaryMode }) {
       byRange.set(key, [...(byRange.get(key) ?? []), row]);
     }
 
+    // Rows are stored in click order, so reversing puts the last clicked on top.
     const result: SummaryLine[] = [];
-    for (const [key, group] of byRange) {
+    for (const [key, group] of [...byRange].reverse()) {
       const uniform = group.every((row) => row.qty === group[0].qty);
       if (mode === "range" && uniform) {
         result.push({ key, row: group[0], size: group[0].sizeRange, single: false });
@@ -64,21 +62,8 @@ export function OrderSummary({ mode }: { mode: SummaryMode }) {
         }
       }
     }
-
-    const numeric = { numeric: true };
-    return result.sort((a, b) => {
-      if (selectedArticleNumber) {
-        const aSelected = Number(a.row.article === selectedArticleNumber);
-        const bSelected = Number(b.row.article === selectedArticleNumber);
-        if (aSelected !== bSelected) return bSelected - aSelected;
-      }
-      return (
-        a.row.article.localeCompare(b.row.article, undefined, numeric) ||
-        a.row.color.localeCompare(b.row.color) ||
-        a.size.localeCompare(b.size, undefined, numeric)
-      );
-    });
-  }, [rows, selectedArticleNumber, mode]);
+    return result;
+  }, [rows, mode]);
 
   const totalPairs = useMemo(
     () => selectTotalPairs(rows, catalog),

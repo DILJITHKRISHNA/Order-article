@@ -43,7 +43,7 @@ export function OrderFilterBar({ filters, onChange }: OrderFilterBarProps) {
   );
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[2fr_1.5fr_1.5fr_2fr_auto] lg:items-end">
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:items-end">
       <div className="space-y-2">
         <Label htmlFor="filter-customer">Customer Name</Label>
         <Input
@@ -51,6 +51,15 @@ export function OrderFilterBar({ filters, onChange }: OrderFilterBarProps) {
           value={filters.customer}
           placeholder="Search customer or shop"
           onChange={(event) => onChange({ ...filters, customer: event.target.value })}
+        />
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="filter-location">Location</Label>
+        <Input
+          id="filter-location"
+          value={filters.location}
+          placeholder="Search location"
+          onChange={(event) => onChange({ ...filters, location: event.target.value })}
         />
       </div>
       {range("Pairs per order", "minPairs", "maxPairs")}
