@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { AddOrderDialog } from "@/components/admin/add-order-dialog";
 import { DeleteAllOrdersDialog } from "@/components/admin/delete-all-orders-dialog";
 import { ArticleSheetCard } from "@/components/admin/article-sheet-card";
+import { ColumnFilter } from "@/components/admin/column-filter";
 import { OrderFilterBar } from "@/components/admin/order-filter-bar";
 import { DealerSheetCard } from "@/components/admin/dealer-sheet-card";
 import { SummaryViewCard } from "@/components/admin/summary-view-card";
@@ -23,6 +24,7 @@ import {
   EMPTY_ORDER_FILTERS,
   filtersToParams,
   isFiltering,
+  ORDER_COLUMNS,
   type OrderFilters,
 } from "@/lib/admin-order-filters";
 import { printOrders } from "@/lib/print-orders";
@@ -509,18 +511,23 @@ export function AdminPage() {
                       <TableHead className="w-8">
                         <span className="sr-only">Select</span>
                       </TableHead>
-                      <TableHead>Order #</TableHead>
-                      <TableHead>Executive Name</TableHead>
-                      <TableHead>Customer</TableHead>
-                      <TableHead>Shop</TableHead>
-                      <TableHead>Location</TableHead>
-                      <TableHead>Phone</TableHead>
-                      <TableHead>Article</TableHead>
-                      <TableHead>Color</TableHead>
-                      <TableHead>Size</TableHead>
-                      <TableHead className="text-right">Qty</TableHead>
-                      <TableHead className="text-right">Order Pairs</TableHead>
-                      <TableHead>Submitted</TableHead>
+                      {ORDER_COLUMNS.map(({ key, label }) => (
+                        <TableHead
+                          key={key}
+                          className={
+                            key === "qty" || key === "orderPairs"
+                              ? "text-right"
+                              : undefined
+                          }
+                        >
+                          <ColumnFilter
+                            column={key}
+                            label={label}
+                            filters={filters}
+                            onChange={handleFiltersChange}
+                          />
+                        </TableHead>
+                      ))}
                       <TableHead className="w-10" />
                     </TableRow>
                   </TableHeader>

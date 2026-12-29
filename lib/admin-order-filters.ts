@@ -9,6 +9,39 @@ export const ORDER_SORTS = [
 
 export type OrderSort = (typeof ORDER_SORTS)[number]["id"];
 
+/** Table columns that have an Excel-style tick list. */
+export const ORDER_COLUMNS = [
+  { key: "orderNumber", label: "Order #" },
+  { key: "executiveName", label: "Executive Name" },
+  { key: "customerName", label: "Customer" },
+  { key: "shopName", label: "Shop" },
+  { key: "location", label: "Location" },
+  { key: "phoneNumber", label: "Phone" },
+  { key: "article", label: "Article" },
+  { key: "color", label: "Color" },
+  { key: "size", label: "Size" },
+  { key: "qty", label: "Qty" },
+  { key: "orderPairs", label: "Order Pairs" },
+  { key: "submittedAt", label: "Submitted" },
+] as const;
+
+export type OrderColumn = (typeof ORDER_COLUMNS)[number]["key"];
+
+export function isOrderColumn(value: unknown): value is OrderColumn {
+  return ORDER_COLUMNS.some((column) => column.key === value);
+}
+
+/**
+ * One column's ticks: the values to keep, or to hide when `exclude` is set.
+ * Whichever list is shorter is stored, which keeps the request URL small.
+ */
+export interface ColumnFilter {
+  values: string[];
+  exclude: boolean;
+}
+
+export type ColumnFilters = Partial<Record<OrderColumn, ColumnFilter>>;
+
 /** Raw form values; a blank string means "not filtered". */
 export interface OrderFilters {
   customer: string;
@@ -18,6 +51,9 @@ export interface OrderFilters {
   minPairs: string;
   maxPairs: string;
   sort: OrderSort;
+  columns: ColumnFilters;
+  /** The viewer's time zone, so "Submitted" dates match what they see. */
+  timeZone: string;
 }
 
 export const EMPTY_ORDER_FILTERS: OrderFilters = {
@@ -28,6 +64,8 @@ export const EMPTY_ORDER_FILTERS: OrderFilters = {
   minPairs: "",
   maxPairs: "",
   sort: "newest",
+  columns: {},
+  timeZone: "UTC",
 };
 
 const FIELDS = [
@@ -41,7 +79,9 @@ const FIELDS = [
 
 export function isFiltering(filters: OrderFilters): boolean {
   return (
-    filters.sort !== "newest" || FIELDS.some((key) => filters[key].trim() !== "")
+    filters.sort !== "newest" ||
+    Object.keys(filters.columns).length > 0 ||
+    FIELDS.some((key) => filters[key].trim() !== "")
   );
 }
 
@@ -52,6 +92,10 @@ export function filtersToParams(filters: OrderFilters): URLSearchParams {
     if (value) params.set(key, value);
   }
   if (filters.sort !== "newest") params.set("sort", filters.sort);
+  if (Object.keys(filters.columns).length > 0) {
+    params.set("columns", JSON.stringify(filters.columns));
+  }
+  params.set("tz", Intl.DateTimeFormat().resolvedOptions().timeZone);
   return params;
 }
 
@@ -60,7 +104,56 @@ export function filtersFromParams(params: URLSearchParams): OrderFilters {
   for (const key of FIELDS) filters[key] = params.get(key) ?? "";
   const sort = ORDER_SORTS.find((item) => item.id === params.get("sort"));
   if (sort) filters.sort = sort.id;
+  filters.columns = parseColumns(params.get("columns"));
+  filters.timeZone = params.get("tz") || "UTC";
   return filters;
+}
+
+function parseColumns(raw: string | null): ColumnFilters {
+  const columns: ColumnFilters = {};
+  if (!raw) return columns;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, Partial<ColumnFilter>>;
+    for (const [key, filter] of Object.entries(parsed ?? {})) {
+      if (isOrderColumn(key) && Array.isArray(filter?.values)) {
+        columns[key] = {
+          values: filter.values.map(String),
+          exclude: Boolean(filter.exclude),
+        };
+      }
+    }
+  } catch {
+    // A malformed value filters nothing.
+  }
+  return columns;
+}
+
+/** Makes the text a column is ticked by; "Submitted" goes by day (YYYY-MM-DD). */
+function columnReader(timeZone: string) {
+  const options = { year: "numeric", month: "2-digit", day: "2-digit" } as const;
+  let day: Intl.DateTimeFormat;
+  try {
+    day = new Intl.DateTimeFormat("en-CA", { ...options, timeZone });
+  } catch {
+    day = new Intl.DateTimeFormat("en-CA", { ...options, timeZone: "UTC" });
+  }
+
+  return (row: AdminOrderRow, column: OrderColumn) =>
+    column === "submittedAt"
+      ? day.format(new Date(row.submittedAt))
+      : String(row[column] ?? "");
+}
+
+/** The distinct values of one column, in natural order. */
+export function columnValues(
+  rows: AdminOrderRow[],
+  column: OrderColumn,
+  timeZone: string
+): string[] {
+  const read = columnReader(timeZone);
+  return [...new Set(rows.map((row) => read(row, column)))].sort((a, b) =>
+    a.localeCompare(b, undefined, { numeric: true })
+  );
 }
 
 /** Total pairs in each order (the sum of all its line quantities). */
@@ -85,8 +178,17 @@ export function applyOrderFilters(
   const place = filters.location.trim().toLowerCase();
   const name = (row: AdminOrderRow) => row.shopName || row.customerName;
 
+  const read = columnReader(filters.timeZone);
+  const columns = Object.entries(filters.columns).map(
+    ([key, filter]) =>
+      [key as OrderColumn, new Set(filter.values), filter.exclude] as const
+  );
+
   const matches = rows.filter(
     (row) =>
+      columns.every(
+        ([key, values, exclude]) => values.has(read(row, key)) !== exclude
+      ) &&
       (!query ||
         row.shopName.toLowerCase().includes(query) ||
         row.customerName.toLowerCase().includes(query)) &&

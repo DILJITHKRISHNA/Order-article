@@ -11,7 +11,11 @@ import {
   readFilteredOrderRowsPage,
   readSubmittedOrderRowsPage,
 } from "@/lib/orders-repository";
-import { filtersFromParams } from "@/lib/admin-order-filters";
+import {
+  columnValues,
+  filtersFromParams,
+  isOrderColumn,
+} from "@/lib/admin-order-filters";
 import { submitOrderSchema } from "@/schemas/submit-order-schema";
 
 export const runtime = "nodejs";
@@ -47,6 +51,20 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const { page, pageSize } = parsePagination(searchParams);
+    // A column's tick list offers what the other filters leave, as Excel does.
+    const column = searchParams.get("values");
+    if (isOrderColumn(column)) {
+      const filters = filtersFromParams(searchParams);
+      const others = { ...filters.columns };
+      delete others[column];
+      const { rows } = await readFilteredOrderRows(session.zone, {
+        ...filters,
+        columns: others,
+      });
+      return NextResponse.json({
+        values: columnValues(rows, column, filters.timeZone),
+      });
+    }
     // Printing needs every matching row, not one page.
     if (searchParams.get("all") === "1") {
       const { rows } = await readFilteredOrderRows(
