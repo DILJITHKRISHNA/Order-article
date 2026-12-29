@@ -141,6 +141,70 @@ export async function appendSubmittedOrderToSupabase(
   return createSubmittedOrderRecord(customer, orderedItems, submittedAt, zone);
 }
 
+/**
+ * Saves the new lines first and removes dropped ones after, so a failure part
+ * way never loses the order.
+ */
+export async function replaceSubmittedOrderInSupabase(
+  customer: CustomerDetails,
+  items: OrderLineItem[],
+  submittedAt: string,
+  zone: Zone
+): Promise<void> {
+  const supabase = createSupabaseAdminClient();
+
+  const { data: existing, error: existingError } = await supabase
+    .from("submitted_order_items")
+    .select("id")
+    .eq("zone", zone)
+    .eq("order_number", customer.orderNumber)
+    .eq("submitted_at", submittedAt)
+    .limit(1);
+
+  if (existingError) {
+    throw new Error(`Supabase read failed: ${existingError.message}`);
+  }
+  if (!existing?.length) throw new Error("Order not found");
+
+  const { data: saved, error } = await supabase
+    .from("submitted_order_items")
+    .upsert(
+      items.map((item) => ({
+        zone,
+        order_number: customer.orderNumber,
+        customer_name: customer.customerName,
+        shop_name: customer.shopName,
+        executive_name: customer.executiveName,
+        location: customer.location,
+        phone_number: customer.phoneNumber,
+        article: item.article,
+        color: item.color,
+        size: item.size,
+        qty: item.qty,
+        sku: item.sku,
+        submitted_at: submittedAt,
+      })),
+      { onConflict: "order_number,sku" }
+    )
+    .select("id");
+
+  if (error) {
+    throw new Error(`Supabase update failed: ${error.message}`);
+  }
+
+  const { error: deleteError } = await supabase
+    .from("submitted_order_items")
+    .delete()
+    .eq("zone", zone)
+    .eq("order_number", customer.orderNumber)
+    .eq("submitted_at", submittedAt)
+    .not("id", "in", `(${(saved ?? []).map((row) => row.id).join(",")})`);
+
+  if (deleteError) {
+    throw new Error(`Supabase delete failed: ${deleteError.message}`);
+  }
+}
+
 export async function clearSubmittedOrdersFromSupabase(zone: Zone): Promise<void> {
   const supabase = createSupabaseAdminClient();
 

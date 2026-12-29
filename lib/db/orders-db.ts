@@ -174,6 +174,56 @@ export async function appendSubmittedOrderToPostgres(
   return createSubmittedOrderRecord(customer, orderedItems, submittedAt, zone);
 }
 
+/** Swaps an order's lines in one transaction; its number and date stay. */
+export async function replaceSubmittedOrderInPostgres(
+  customer: CustomerDetails,
+  items: OrderLineItem[],
+  submittedAt: string,
+  zone: Zone
+): Promise<void> {
+  const client = await getPool().connect();
+
+  try {
+    await client.query("BEGIN");
+    const removed = await client.query(
+      `DELETE FROM submitted_order_items
+       WHERE zone = $1 AND order_number = $2 AND submitted_at = $3`,
+      [zone, customer.orderNumber, submittedAt]
+    );
+    if (!removed.rowCount) throw new Error("Order not found");
+
+    await client.query(
+      `INSERT INTO submitted_order_items
+         (zone, order_number, customer_name, shop_name, executive_name, location,
+          phone_number, article, color, size, qty, sku, submitted_at)
+       SELECT $1, $2, $3, $4, $5, $6, $7, t.article, t.color, t.size, t.qty, t.sku, $8
+       FROM unnest($9::text[], $10::text[], $11::text[], $12::int[], $13::text[])
+         AS t(article, color, size, qty, sku)`,
+      [
+        zone,
+        customer.orderNumber,
+        customer.customerName,
+        customer.shopName,
+        customer.executiveName,
+        customer.location,
+        customer.phoneNumber,
+        submittedAt,
+        items.map((item) => item.article),
+        items.map((item) => item.color),
+        items.map((item) => item.size),
+        items.map((item) => item.qty),
+        items.map((item) => item.sku),
+      ]
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export async function clearSubmittedOrdersFromPostgres(zone: Zone): Promise<void> {
   await getPool().query("DELETE FROM submitted_order_items WHERE zone = $1", [zone]);
 }

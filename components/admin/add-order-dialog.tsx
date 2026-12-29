@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { ArticleCombobox } from "@/components/order/article-combobox";
@@ -20,7 +20,7 @@ import { generateOrderNumber } from "@/lib/order-number";
 import { getSplitSizesForRange } from "@/lib/order-selectors";
 import { submitOrderSchema } from "@/schemas/submit-order-schema";
 import type { ArticleGroup } from "@/types/article";
-import type { OrderLineItem } from "@/types/order";
+import type { OrderLineItem, SubmittedOrderRecord } from "@/types/order";
 
 const SELECT_CLASS =
   "h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 dark:bg-input/30";
@@ -42,22 +42,39 @@ const CUSTOMER_FIELDS = [
 const unique = (values: string[]) =>
   [...new Set(values)].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
-/** Mounted only while open, so every opening starts with a blank order. */
+/**
+ * Adds an order, or edits `order` when one is given. Mounted only while open,
+ * so every opening starts from a fresh copy.
+ */
 export function AddOrderDialog({
+  order,
   onClose,
-  onAdded,
+  onSaved,
 }: {
+  order?: SubmittedOrderRecord;
   onClose: () => void;
-  onAdded: () => void;
+  onSaved: () => void;
 }) {
   const [catalog, setCatalog] = useState<ArticleGroup[]>([]);
-  const [customer, setCustomer] = useState(EMPTY_CUSTOMER);
-  const [items, setItems] = useState<OrderLineItem[]>([]);
+  const [customer, setCustomer] = useState({
+    ...EMPTY_CUSTOMER,
+    customerName: "",
+    ...order?.customer,
+  });
+  const [items, setItems] = useState<OrderLineItem[]>(order?.items ?? []);
+  // The item loaded into the pickers for changing, if any.
+  const [editingSku, setEditingSku] = useState<string | null>(null);
   const [article, setArticle] = useState<string | null>(null);
   const [color, setColor] = useState("");
   const [size, setSize] = useState("");
   const [qty, setQty] = useState("1");
-  const [orderNumber] = useState(generateOrderNumber);
+  const [orderNumber] = useState(
+    () => order?.customer.orderNumber ?? generateOrderNumber()
+  );
+  // Older orders may carry a customer name, so editing keeps a field for it.
+  const fields = order
+    ? [{ key: "customerName", label: "Customer Name (optional)" } as const, ...CUSTOMER_FIELDS]
+    : CUSTOMER_FIELDS;
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -108,7 +125,11 @@ export function AddOrderDialog({
     }
 
     setItems((current) => {
-      const bySku = new Map(current.map((item) => [item.sku, item]));
+      const bySku = new Map(
+        current
+          .filter((item) => item.sku !== editingSku)
+          .map((item) => [item.sku, item])
+      );
       for (const value of chosen) {
         const sku = `${article}-${color}-${value}`;
         bySku.set(sku, {
@@ -122,12 +143,30 @@ export function AddOrderDialog({
       return [...bySku.values()];
     });
     setSize("");
+    setEditingSku(null);
   };
+
+  const editItem = (item: OrderLineItem) => {
+    setEditingSku(item.sku);
+    setArticle(item.article);
+    setColor(item.color);
+    setSize(item.size);
+    setQty(String(item.qty));
+  };
+
+  const setItemQty = (sku: string, value: number) =>
+    setItems((current) =>
+      current.map((item) => (item.sku === sku ? { ...item, qty: value } : item))
+    );
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (items.some((item) => !Number.isInteger(item.qty) || item.qty < 1)) {
+      toast.error("Every item needs a quantity of at least 1");
+      return;
+    }
     const parsed = submitOrderSchema.safeParse({
-      customer: { ...customer, orderNumber, customerName: "" },
+      customer: { ...customer, orderNumber },
       items,
     });
     if (!parsed.success) {
@@ -137,19 +176,26 @@ export function AddOrderDialog({
 
     setIsSaving(true);
     try {
-      const response = await fetch("/api/admin/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(parsed.data),
-      });
+      const response = await fetch(
+        order ? "/api/admin/orders/order" : "/api/admin/orders",
+        {
+          method: order ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify(
+            order
+              ? { ...parsed.data, submittedAt: order.submittedAt }
+              : parsed.data
+          ),
+        }
+      );
       const data = (await response.json()) as { error?: string };
       if (!response.ok) {
-        toast.error(data.error ?? "Failed to add the order");
+        toast.error(data.error ?? "Failed to save the order");
         return;
       }
-      toast.success(`Order ${orderNumber} added`);
-      onAdded();
+      toast.success(`Order ${orderNumber} ${order ? "updated" : "added"}`);
+      onSaved();
       onClose();
     } catch {
       toast.error("Unable to reach the server. Please try again.");
@@ -162,12 +208,12 @@ export function AddOrderDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Add Order</DialogTitle>
+          <DialogTitle>{order ? "Edit Order" : "Add Order"}</DialogTitle>
           <DialogDescription>Order number {orderNumber}</DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
-            {CUSTOMER_FIELDS.map(({ key, label }) => (
+            {fields.map(({ key, label }) => (
               <div key={key} className="space-y-2">
                 <Label htmlFor={`add-${key}`}>{label}</Label>
                 <Input
@@ -248,7 +294,7 @@ export function AddOrderDialog({
               </div>
               <Button type="button" variant="outline" onClick={addItems}>
                 <Plus data-icon="inline-start" />
-                Add item
+                {editingSku ? "Update item" : "Add item"}
               </Button>
             </div>
 
@@ -257,16 +303,37 @@ export function AddOrderDialog({
                 {items.map((item) => (
                   <li key={item.sku} className="flex items-center gap-2 px-3 py-1.5">
                     <span className="flex-1">
-                      {item.article} · {item.color} · size {item.size} × {item.qty}
+                      {item.article} · {item.color} · size {item.size}
                     </span>
+                    <Input
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      aria-label={`Quantity for ${item.sku}`}
+                      className="h-8 w-20"
+                      value={item.qty || ""}
+                      onChange={(event) =>
+                        setItemQty(item.sku, Number(event.target.value))
+                      }
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`Change ${item.sku}`}
+                      onClick={() => editItem(item)}
+                    >
+                      <Pencil />
+                    </Button>
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon-xs"
                       aria-label={`Remove ${item.sku}`}
-                      onClick={() =>
-                        setItems(items.filter((other) => other.sku !== item.sku))
-                      }
+                      onClick={() => {
+                        setItems(items.filter((other) => other.sku !== item.sku));
+                        if (editingSku === item.sku) setEditingSku(null);
+                      }}
                     >
                       <Trash2 />
                     </Button>
@@ -277,7 +344,7 @@ export function AddOrderDialog({
           </div>
 
           <Button type="submit" className="w-full" disabled={isSaving}>
-            {isSaving ? "Saving..." : "Save Order"}
+            {isSaving ? "Saving..." : order ? "Update Order" : "Save Order"}
           </Button>
         </form>
       </DialogContent>

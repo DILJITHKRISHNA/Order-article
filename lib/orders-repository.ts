@@ -21,6 +21,7 @@ import {
   readSubmittedOrderRowsFromSupabase,
   readSubmittedOrderRowsPageFromSupabase,
   readSubmittedOrdersFromSupabase,
+  replaceSubmittedOrderInSupabase,
 } from "@/lib/supabase/orders-db";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
 import {
@@ -32,6 +33,7 @@ import {
   readSubmittedOrderRowsFromPostgres,
   readSubmittedOrderRowsPageFromPostgres,
   readSubmittedOrdersFromPostgres,
+  replaceSubmittedOrderInPostgres,
 } from "@/lib/db/orders-db";
 import { isPostgresConfigured } from "@/lib/db/pool";
 import { DEFAULT_ZONE, type Zone } from "@/lib/zones";
@@ -158,6 +160,47 @@ export async function appendSubmittedOrder(
   await writeLocalDatabase(database);
 
   return record;
+}
+
+/** Replaces a submitted order, found by its number and submission time. */
+export async function updateSubmittedOrder(
+  customer: CustomerDetails,
+  items: OrderLineItem[],
+  submittedAt: string,
+  zone: Zone
+): Promise<void> {
+  const orderedItems = dedupeOrderLineItems(filterOrderedItems(items));
+
+  if (orderedItems.length === 0) {
+    throw new Error("Order must include at least one item with quantity greater than zero");
+  }
+
+  if (isPostgresConfigured()) {
+    await replaceSubmittedOrderInPostgres(customer, orderedItems, submittedAt, zone);
+    return;
+  }
+
+  if (isSupabaseConfigured()) {
+    await replaceSubmittedOrderInSupabase(customer, orderedItems, submittedAt, zone);
+    return;
+  }
+
+  const database = await readLocalDatabase();
+  const isTarget = (order: SubmittedOrderRecord) =>
+    belongsToZone(order, zone) &&
+    order.customer.orderNumber === customer.orderNumber &&
+    order.submittedAt === submittedAt;
+  const index = database.orders.findIndex(isTarget);
+
+  if (index === -1) throw new Error("Order not found");
+
+  const orders = database.orders.filter((order) => !isTarget(order));
+  orders.splice(
+    index,
+    0,
+    createSubmittedOrderRecord(customer, orderedItems, submittedAt, zone)
+  );
+  await writeLocalDatabase({ orders });
 }
 
 export async function deleteSubmittedOrderLine(

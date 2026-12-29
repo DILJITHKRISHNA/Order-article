@@ -2,7 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Download, LogOut, Plus, Printer, ShieldCheck, Trash2 } from "lucide-react";
+import {
+  Download,
+  LogOut,
+  Pencil,
+  Plus,
+  Printer,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { AddOrderDialog } from "@/components/admin/add-order-dialog";
@@ -40,7 +48,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { getZoneLabel, isZone, type Zone } from "@/lib/zones";
-import type { AdminOrderRow } from "@/types/order";
+import type { AdminOrderRow, SubmittedOrderRecord } from "@/types/order";
 
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -101,6 +109,11 @@ export function AdminPage() {
   const [isAddingOrder, setIsAddingOrder] = useState(false);
   const [totalPairs, setTotalPairs] = useState(0);
   const [isDeletingAll, setIsDeletingAll] = useState(false);
+  // Ticked orders; all lines of an order tick together. Edit needs exactly one.
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [editingOrder, setEditingOrder] = useState<SubmittedOrderRecord | null>(
+    null
+  );
   // Read through a ref so typing in a filter doesn't re-run the session setup.
   const filtersRef = useRef(filters);
   const requestRef = useRef(0);
@@ -195,6 +208,7 @@ export function AdminPage() {
   }, [loadOrders, loadStorageStatus]);
 
   const handleFiltersChange = (next: OrderFilters) => {
+    setSelectedKeys([]);
     setFilters(next);
     filtersRef.current = next;
     clearTimeout(filterTimerRef.current);
@@ -218,6 +232,7 @@ export function AdminPage() {
   };
 
   const handleFiltersReset = () => {
+    setSelectedKeys([]);
     clearTimeout(filterTimerRef.current);
     filtersRef.current = EMPTY_ORDER_FILTERS;
     setFilters(EMPTY_ORDER_FILTERS);
@@ -271,6 +286,36 @@ export function AdminPage() {
     window.location.href = "/api/admin/orders/download";
   };
 
+  const toggleSelected = (key: string) =>
+    setSelectedKeys((keys) =>
+      keys.includes(key) ? keys.filter((other) => other !== key) : [...keys, key]
+    );
+
+  const handleEdit = async () => {
+    if (selectedKeys.length !== 1) return;
+    const [orderNumber, submittedAt] = selectedKeys[0].split("|");
+
+    try {
+      const params = new URLSearchParams({ orderNumber, submittedAt });
+      const response = await fetch(`/api/admin/orders/order?${params}`, {
+        credentials: "include",
+        cache: "no-store",
+      });
+      const data = (await response.json()) as {
+        order?: SubmittedOrderRecord;
+        error?: string;
+      };
+      if (!response.ok || !data.order) {
+        throw new Error(data.error ?? "Failed to open the order");
+      }
+      setEditingOrder(data.order);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Failed to open the order"
+      );
+    }
+  };
+
   const handleDeleteLine = async (order: AdminOrderRow) => {
     const lineKey = `${order.orderNumber}-${order.sku}-${order.submittedAt}`;
     setDeletingKey(lineKey);
@@ -298,6 +343,8 @@ export function AdminPage() {
         throw new Error(data.error ?? "Failed to delete order line");
       }
 
+      // The line's order may be gone, so it must not stay ticked.
+      setSelectedKeys([]);
       // Reload so the current filters stay applied.
       await loadOrders(pagination.page);
       toast.success("Order line deleted");
@@ -416,6 +463,15 @@ export function AdminPage() {
               <Button
                 type="button"
                 variant="outline"
+                disabled={selectedKeys.length !== 1}
+                onClick={() => void handleEdit()}
+              >
+                <Pencil data-icon="inline-start" />
+                Edit
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
                 disabled={stats.totalLineItems === 0}
                 onClick={() => void handlePrint()}
               >
@@ -449,6 +505,9 @@ export function AdminPage() {
                 <Table>
                   <TableHeader>
                     <TableRow>
+                      <TableHead className="w-8">
+                        <span className="sr-only">Select</span>
+                      </TableHead>
                       <TableHead>Order #</TableHead>
                       <TableHead>Executive Name</TableHead>
                       <TableHead>Customer</TableHead>
@@ -468,8 +527,23 @@ export function AdminPage() {
                     {orders.map((order) => {
                       const lineKey = `${order.orderNumber}-${order.sku}-${order.submittedAt}`;
 
+                      const orderKey = `${order.orderNumber}|${order.submittedAt}`;
+                      const isSelected = selectedKeys.includes(orderKey);
+
                       return (
-                        <TableRow key={lineKey}>
+                        <TableRow
+                          key={lineKey}
+                          data-state={isSelected ? "selected" : undefined}
+                        >
+                          <TableCell>
+                            <input
+                              type="checkbox"
+                              className="size-4 align-middle accent-primary"
+                              aria-label={`Select order ${order.orderNumber}`}
+                              checked={isSelected}
+                              onChange={() => toggleSelected(orderKey)}
+                            />
+                          </TableCell>
                           <TableCell className="font-mono text-xs">
                             {order.orderNumber}
                           </TableCell>
@@ -529,7 +603,10 @@ export function AdminPage() {
                       variant="outline"
                       size="sm"
                       disabled={pagination.page <= 1}
-                      onClick={() => void loadOrders(pagination.page - 1)}
+                      onClick={() => {
+                        setSelectedKeys([]);
+                        void loadOrders(pagination.page - 1);
+                      }}
                     >
                       Previous
                     </Button>
@@ -541,7 +618,10 @@ export function AdminPage() {
                       variant="outline"
                       size="sm"
                       disabled={pagination.page >= pagination.totalPages}
-                      onClick={() => void loadOrders(pagination.page + 1)}
+                      onClick={() => {
+                        setSelectedKeys([]);
+                        void loadOrders(pagination.page + 1);
+                      }}
                     >
                       Next
                     </Button>
@@ -566,8 +646,20 @@ export function AdminPage() {
       {isAddingOrder ? (
         <AddOrderDialog
           onClose={() => setIsAddingOrder(false)}
-          onAdded={() => {
+          onSaved={() => {
             loadOrders(1).catch(() => toast.error("Failed to refresh orders"));
+          }}
+        />
+      ) : null}
+      {editingOrder ? (
+        <AddOrderDialog
+          order={editingOrder}
+          onClose={() => setEditingOrder(null)}
+          onSaved={() => {
+            setSelectedKeys([]);
+            loadOrders(pagination.page).catch(() =>
+              toast.error("Failed to refresh orders")
+            );
           }}
         />
       ) : null}
