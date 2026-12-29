@@ -6,14 +6,6 @@ import { toast } from "sonner";
 
 import { ArticleCombobox } from "@/components/order/article-combobox";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { exportOrderToPdf } from "@/lib/export-order";
 import { submitOrderToAdmin } from "@/lib/submit-order";
 import { selectOrderLineItems } from "@/lib/order-selectors";
@@ -23,7 +15,6 @@ import type { Zone } from "@/lib/zones";
 import { customerSchema } from "@/schemas/customer-schema";
 import { useOrderStore } from "@/store/order-store";
 import type { ArticleGroup } from "@/types/article";
-import type { CustomerDetails, OrderLineItem } from "@/types/order";
 
 interface OrderToolbarProps {
   catalog: ArticleGroup[];
@@ -31,7 +22,7 @@ interface OrderToolbarProps {
   /** Whether there is a previous saved order to restore. */
   canLoad: boolean;
   onLoad: () => void;
-  /** Called once a submitted order is dealt with, or a new order is started. */
+  /** Called after the order is submitted or a new order is started. */
   onOrderReset?: () => void;
 }
 
@@ -44,11 +35,6 @@ export function OrderToolbar({
 }: OrderToolbarProps) {
   const [isExporting, setIsExporting] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  // Kept after submitting, because the order itself is cleared by then.
-  const [submitted, setSubmitted] = useState<{
-    customer: CustomerDetails;
-    items: OrderLineItem[];
-  } | null>(null);
 
   const customer = useOrderStore((state) => state.customer);
   const rows = useOrderStore((state) => state.rows);
@@ -86,8 +72,7 @@ export function OrderToolbar({
       deleteDraft(zone, customer.orderNumber);
       resetOrder();
       toast.success("Order submitted successfully");
-      // Leaving this step is left until the export popup closes.
-      setSubmitted({ customer, items });
+      onOrderReset?.();
     } catch (error) {
       saveSubmittedOrderToStorage({
         customer,
@@ -122,27 +107,6 @@ export function OrderToolbar({
       await exportOrderToPdf(customer, items);
       toast.success("Order exported to PDF");
     } catch {
-      toast.error("Failed to export order");
-    } finally {
-      setIsExporting(false);
-    }
-  };
-
-  const closeExportPrompt = () => {
-    setSubmitted(null);
-    onOrderReset?.();
-  };
-
-  const handleExportSubmitted = async () => {
-    if (!submitted) return;
-
-    setIsExporting(true);
-    try {
-      await exportOrderToPdf(submitted.customer, submitted.items);
-      toast.success("Order exported to PDF");
-      closeExportPrompt();
-    } catch {
-      // The popup stays open so the export can be tried again.
       toast.error("Failed to export order");
     } finally {
       setIsExporting(false);
@@ -200,39 +164,6 @@ export function OrderToolbar({
           New Order
         </Button>
       </div>
-
-      <Dialog
-        open={submitted !== null}
-        onOpenChange={(open) => !open && closeExportPrompt()}
-        // A stray tap outside must not lose the chance to export.
-        disablePointerDismissal
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Order completed</DialogTitle>
-            <DialogDescription>
-              Order {submitted?.customer.orderNumber}
-              {submitted?.customer.shopName
-                ? ` for ${submitted.customer.shopName}`
-                : ""}{" "}
-              was submitted. Export the article details as a PDF?
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={closeExportPrompt}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={isExporting}
-              onClick={() => void handleExportSubmitted()}
-            >
-              <Download data-icon="inline-start" />
-              {isExporting ? "Exporting..." : "Export"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
