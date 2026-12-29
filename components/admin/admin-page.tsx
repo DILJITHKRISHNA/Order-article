@@ -6,6 +6,7 @@ import { Download, LogOut, Plus, Printer, ShieldCheck, Trash2 } from "lucide-rea
 import { toast } from "sonner";
 
 import { AddOrderDialog } from "@/components/admin/add-order-dialog";
+import { DeleteAllOrdersDialog } from "@/components/admin/delete-all-orders-dialog";
 import { ArticleSheetCard } from "@/components/admin/article-sheet-card";
 import { OrderFilterBar } from "@/components/admin/order-filter-bar";
 import { DealerSheetCard } from "@/components/admin/dealer-sheet-card";
@@ -99,6 +100,7 @@ export function AdminPage() {
   const [allLineItems, setAllLineItems] = useState(0);
   const [isAddingOrder, setIsAddingOrder] = useState(false);
   const [totalPairs, setTotalPairs] = useState(0);
+  const [isDeletingAll, setIsDeletingAll] = useState(false);
   // Read through a ref so typing in a filter doesn't re-run the session setup.
   const filtersRef = useRef(filters);
   const requestRef = useRef(0);
@@ -420,6 +422,15 @@ export function AdminPage() {
                 <Printer data-icon="inline-start" />
                 Print
               </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={allLineItems === 0}
+                onClick={() => setIsDeletingAll(true)}
+              >
+                <Trash2 data-icon="inline-start" />
+                Delete All
+              </Button>
             </div>
           </CardHeader>
           <CardContent>
@@ -541,6 +552,17 @@ export function AdminPage() {
           </CardContent>
         </Card>
       </main>
+      {isDeletingAll ? (
+        <DeleteAllOrdersDialog
+          lineItems={allLineItems}
+          onClose={() => setIsDeletingAll(false)}
+          onDownload={handleDownload}
+          onDeleted={() => {
+            handleFiltersReset();
+            loadOrders(1).catch(() => toast.error("Failed to refresh orders"));
+          }}
+        />
+      ) : null}
       {isAddingOrder ? (
         <AddOrderDialog
           onClose={() => setIsAddingOrder(false)}
