@@ -109,7 +109,7 @@ export function AdminPage() {
   const [isAddingOrder, setIsAddingOrder] = useState(false);
   const [totalPairs, setTotalPairs] = useState(0);
   const [isDeletingAll, setIsDeletingAll] = useState(false);
-  // Ticked orders; all lines of an order tick together. Edit needs exactly one.
+  // Ticked rows. Edit needs exactly one, and opens that row's whole order.
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [editingOrder, setEditingOrder] = useState<SubmittedOrderRecord | null>(
     null
@@ -293,7 +293,8 @@ export function AdminPage() {
 
   const handleEdit = async () => {
     if (selectedKeys.length !== 1) return;
-    const [orderNumber, submittedAt] = selectedKeys[0].split("|");
+    // A row key is order number, sku and submission time.
+    const [orderNumber, , submittedAt] = selectedKeys[0].split("|");
 
     try {
       const params = new URLSearchParams({ orderNumber, submittedAt });
@@ -527,8 +528,8 @@ export function AdminPage() {
                     {orders.map((order) => {
                       const lineKey = `${order.orderNumber}-${order.sku}-${order.submittedAt}`;
 
-                      const orderKey = `${order.orderNumber}|${order.submittedAt}`;
-                      const isSelected = selectedKeys.includes(orderKey);
+                      const rowKey = `${order.orderNumber}|${order.sku}|${order.submittedAt}`;
+                      const isSelected = selectedKeys.includes(rowKey);
 
                       return (
                         <TableRow
@@ -539,9 +540,9 @@ export function AdminPage() {
                             <input
                               type="checkbox"
                               className="size-4 align-middle accent-primary"
-                              aria-label={`Select order ${order.orderNumber}`}
+                              aria-label={`Select ${order.orderNumber} ${order.sku}`}
                               checked={isSelected}
-                              onChange={() => toggleSelected(orderKey)}
+                              onChange={() => toggleSelected(rowKey)}
                             />
                           </TableCell>
                           <TableCell className="font-mono text-xs">
